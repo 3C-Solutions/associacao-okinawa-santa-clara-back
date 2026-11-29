@@ -427,3 +427,55 @@ simulado: isolamento por JWT, acesso sem permissões de telas, proteção de cam
 conflito de e-mail, troca de login, comparação BCrypt e validações de senha. Não usa
 PostgreSQL nem envia e-mails. A configuração do teste também corrige a lista de imports
 que estava quebrada após o merge das funcionalidades financeiras e de famílias.
+
+## Visão do associado responsável
+
+`GET /minha-visao` aceita `TELA_ASSOCIADO_RESPONSAVEL` ou `TELA_ASSOCIADO_DEPENDENTE`
+e usa somente o ID do `sub` do JWT para localizar a família. Retorna os dados da família, usuários ativos
+vinculados a ela e anuidades com status de pagamento filtrado por `fk_familia`.
+Usuários de outras famílias não são consultados nem incluídos. A família e as listas
+podem vir vazias se a conta não possuir vínculo familiar.
+
+Execute `database/migrations/20261129_associado_responsavel.sql` para cadastrar a
+funcionalidade no banco antes de atribuí-la a um perfil. O bootstrap de teste abaixo
+cria um perfil local com apenas essa funcionalidade, uma família fictícia e uma conta
+com senha BCrypt. Ele só executa com o perfil `dev`; defina os valores no ambiente local:
+
+```dotenv
+APP_BOOTSTRAP_ASSOCIADO_ENABLED=true
+APP_BOOTSTRAP_ASSOCIADO_EMAIL=associado@example.com
+APP_BOOTSTRAP_ASSOCIADO_PASSWORD=defina_uma_senha_local_com_pelo_menos_8_caracteres
+```
+
+Use um banco local/de desenvolvimento e um e-mail exclusivo. Se a conta já existir,
+o bootstrap preserva os dados e não redefine senha nem permissões. Os status das
+mensalidades de departamento foram adiados: o modelo atual não vincula esses pagamentos
+a uma família, portanto ainda não há como exibi-los sem risco de atribuir pagamento alheio.
+
+## Cadastro de dependente pelo responsável
+
+`POST /minha-visao/dependentes` exige `TELA_ASSOCIADO_RESPONSAVEL`. O corpo aceita
+`nome`, `email`, `telefone`, `dataNascimento` (`dd/MM/yyyy`) e `vinculo`
+(`Cônjuge`, `Filho(a)`, `Pai`, `Mãe`, `Irmão(ã)` ou `Outro`). A família e a função
+`Dependente` são derivadas no servidor a partir do JWT — `idFamilia` e
+`idFuncaoSistema` enviados pelo cliente são ignorados. O dependente recebe login com
+`TELA_ASSOCIADO_DEPENDENTE`, `primeiro_acesso=true` e senha provisória aleatória.
+
+```json
+{
+  "nome": "Maria da Silva",
+  "email": "maria@example.com",
+  "telefone": "11999999999",
+  "dataNascimento": "10/05/2015",
+  "vinculo": "Filho(a)"
+}
+```
+
+Execute `database/migrations/20261129_dependente_associado.sql` para criar a
+funcionalidade, o papel `Dependente` e a coluna `usuario.vinculo`. O envio da senha é
+controlado por `APP_EMAIL_ENABLED` (padrão `true`). Em desenvolvimento, defina
+`APP_EMAIL_ENABLED=false` para desativar o SMTP; a senha provisória é exibida no log
+do `DependenteService`, permitindo testar o primeiro acesso. Com o envio ativado, uma
+falha no SMTP gera `502` e a transação é revertida, não restando cadastro parcial.
+E-mail já existente retorna `409`. O campo `vinculo` também passa a constar em
+`GET /minha-visao` para cada membro da família.

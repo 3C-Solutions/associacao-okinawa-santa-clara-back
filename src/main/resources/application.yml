@@ -43,3 +43,5 @@ app:
     secret: ${JWT_SECRET}
     issuer: associacao-api
     expiration-minutes: 15
+  email:
+    enabled: ${APP_EMAIL_ENABLED:true}
