@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface UsuarioRepository extends JpaRepository<Usuario, Integer> {
@@ -17,6 +18,7 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Integer> {
     boolean existsByEmailIgnoreCaseAndIdNot(String email, Integer id);
 
     Optional<Usuario> findByEmail(String email);
+    List<Usuario> findAllByFamilia_IdAndAtivoTrueOrderByNomeAscIdAsc(Integer familiaId);
 
     @Query("""
                 SELECT DISTINCT u

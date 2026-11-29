@@ -22,6 +22,10 @@ public interface FuncaoSistemaRepository extends JpaRepository<FuncaoSistema, In
     @Query("select distinct f from FuncaoSistema f left join fetch f.funcionalidades where f.id = :id")
     java.util.Optional<FuncaoSistema> buscarComFuncionalidades(@Param("id") Integer id);
 
+    @Query("select f from FuncaoSistema f join f.funcionalidades funcionalidade "
+            + "where funcionalidade.codigo = :codigo order by f.id")
+    List<FuncaoSistema> findAllByFuncionalidadeCodigoOrderByIdAsc(@Param("codigo") String codigo);
+
     @Query("""
             SELECT CASE WHEN COUNT(f) > 0 THEN true ELSE false END
             FROM FuncaoSistema f

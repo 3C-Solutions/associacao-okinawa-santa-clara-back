@@ -35,6 +35,9 @@ public class Usuario {
 
     private boolean ativo;
 
+    @Column(length = 30)
+    private String vinculo;
+
     @ManyToOne
     @JoinColumn(name = "fk_funcao_sistema")
     private FuncaoSistema funcaoSistema;
@@ -112,6 +115,14 @@ public class Usuario {
 
     public void setAtivo(boolean ativo) {
         this.ativo = ativo;
+    }
+
+    public String getVinculo() {
+        return vinculo;
+    }
+
+    public void setVinculo(String vinculo) {
+        this.vinculo = vinculo;
     }
 
     public FuncaoSistema getFuncaoSistema() {
