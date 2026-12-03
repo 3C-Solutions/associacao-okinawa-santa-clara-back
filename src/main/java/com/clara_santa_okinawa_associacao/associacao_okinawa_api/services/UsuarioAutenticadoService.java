@@ -2,6 +2,7 @@ package com.clara_santa_okinawa_associacao.associacao_okinawa_api.services;
 
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.dtos.auth.UsuarioAutenticadoContextoResponse;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.components.FinalidadeToken;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.components.PerfilUsuario;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.dtos.auth.UsuarioAutenticadoResponse;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.FuncionalidadeSistema;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Usuario;
@@ -46,7 +47,9 @@ public class UsuarioAutenticadoService {
                 .sorted()
                 .toList();
 
-        return new UsuarioAutenticadoContextoResponse(identificacao, permissoes, primeiroAcesso);
+        String perfil = PerfilUsuario.de(usuario.getFuncaoSistema().getNome()).name();
+
+        return new UsuarioAutenticadoContextoResponse(identificacao, permissoes, perfil, primeiroAcesso);
     }
 
     private ResponseStatusException usuarioSemAcesso() {

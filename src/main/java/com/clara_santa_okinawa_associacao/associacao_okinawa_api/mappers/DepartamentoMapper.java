@@ -27,6 +27,7 @@ public class DepartamentoMapper {
         departamento.setValorMensal(dto.valorMensal());
         departamento.setQuantidadeVagas(dto.quantidadeVagas());
         departamento.setAtivo(dto.ativo());
+        departamento.setExibirSite(dto.exibirSite());
 
         Usuario responsavel = new Usuario();
         responsavel.setId(dto.fkResponsavelDepartamento());
@@ -64,7 +65,8 @@ public class DepartamentoMapper {
                 ImagemMapper.toResponse(departamento.getImagem()),
 
                 departamento.getQuantidadeVagas(),
-                departamento.getAtivo()
+                departamento.getAtivo(),
+                departamento.getExibirSite()
         );
     }
 
@@ -87,7 +89,8 @@ public class DepartamentoMapper {
                 departamento.getDiaSemana(),
                 departamento.getHorario(),
                 departamento.getProfessor(),
-                ImagemMapper.toResponse(departamento.getImagem())
+                ImagemMapper.toResponse(departamento.getImagem()),
+                departamento.getEscola()
         );
     }
 

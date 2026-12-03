@@ -41,19 +41,14 @@ public class MatriculaMapper {
 
         return new MatriculaResponse(
                 matricula.getId(),
-
-                matricula.getUsuario() != null
-                        ? matricula.getUsuario().getId() : null,
-
-                matricula.getFamilia() != null
-                        ? matricula.getFamilia().getId() : null,
-
-                matricula.getDepartamento() != null
-                        ? matricula.getDepartamento().getId() : null,
-
+                matricula.getUsuario() != null ? matricula.getUsuario().getId() : null,
+                matricula.getFamilia() != null ? matricula.getFamilia().getId() : null,
+                matricula.getDepartamento() != null ? matricula.getDepartamento().getId() : null,
                 matricula.getDataInicioMatricula(),
-                matricula.getAtivo()
-        );
+                matricula.getAtivo(),
+                matricula.getUsuario() != null ? matricula.getUsuario().getNome() : null,
+                matricula.getUsuario() != null ? matricula.getUsuario().getEmail() : null,
+                matricula.getFamilia() != null ? matricula.getFamilia().getNome() : null);
     }
 
     public static List<MatriculaResponse> toResponse(List<Matricula> matriculas) {

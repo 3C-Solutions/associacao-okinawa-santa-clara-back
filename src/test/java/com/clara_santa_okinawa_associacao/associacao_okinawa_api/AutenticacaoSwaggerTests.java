@@ -242,7 +242,7 @@ class AutenticacaoSwaggerTests {
                 .andExpect(jsonPath("$.paths['/auth/me'].get.responses['200'].content['application/json'].schema['$ref']")
                         .value("#/components/schemas/UsuarioAutenticadoContextoResponse"))
                 .andExpect(jsonPath("$.paths['/auth/me'].get.security").doesNotExist())
-                .andExpect(jsonPath("$.components.schemas.UsuarioAutenticadoContextoResponse.properties", aMapWithSize(3)))
+                .andExpect(jsonPath("$.components.schemas.UsuarioAutenticadoContextoResponse.properties", aMapWithSize(4)))
                 .andExpect(jsonPath("$.components.schemas.UsuarioAutenticadoContextoResponse.properties.permissoes.type").value("array"))
                 .andExpect(jsonPath("$.components.schemas.UsuarioAutenticadoContextoResponse.properties.telas").doesNotExist())
                 .andExpect(jsonPath("$.paths['/auth/acessos']").doesNotExist())
