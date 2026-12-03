@@ -373,7 +373,7 @@ Nenhum dado financeiro de demonstração é criado por esses endpoints.
 Testes sem PostgreSQL ou envio de e-mail (JDK 21):
 
 ```powershell
-.\mvnw.cmd '-Dtest=FinanceiroTests,AutenticacaoSwaggerTests,UsuarioTesteInitializerTests' test
+.\mvnw.cmd '-Dtest=FinanceiroDashboardTest,DespesasServiceTests,DespesasCreateRequestTest,AuthServiceTests,UsuarioTesteInitializerTests' test
 ```
 
 O teste genérico `contextLoads` continua dependendo da configuração real de banco,
@@ -401,7 +401,7 @@ ser tratados antes da troca. A tabela legada não é removida.
 Testes sem PostgreSQL:
 
 ```powershell
-.\mvnw.cmd '-Dtest=SolicitacaoReembolsoServiceTests,FinanceiroTests' test
+.\mvnw.cmd '-Dtest=SolicitacaoReembolsoServiceTests,DespesasServiceTests' test
 ```
 
 ## Configurações da própria conta
