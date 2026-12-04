@@ -5,67 +5,98 @@ import com.clara_santa_okinawa_associacao.associacao_okinawa_api.dtos.auth.Login
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.services.AuthService;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.services.TokenService;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.services.UsuarioDetailsService;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
+import java.util.List;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTests {
-    @Mock private AuthenticationManager authenticationManager;
-    @Mock private TokenService tokenService;
 
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void loginAutenticaCredenciaisEGeraTokenRespeitandoPrimeiroAcesso(boolean primeiroAcesso) {
-        var principal = mock(UsuarioDetailsService.Principal.class);
-        when(principal.getId()).thenReturn(42);
-        when(principal.isPrimeiroAcesso()).thenReturn(primeiroAcesso);
-        var autenticacao = new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
-        when(authenticationManager.authenticate(any())).thenReturn(autenticacao);
-        var token = new LoginResponse("token-de-teste", "Bearer", 900, primeiroAcesso);
-        when(tokenService.gerarToken(42, primeiroAcesso)).thenReturn(token);
-        var servico = new AuthService(authenticationManager, tokenService);
+    @Mock
+    private AuthenticationManager authenticationManager;
 
-        var resposta = servico.login(new LoginRequest("joao@example.com", "SenhaDeTeste123!"));
+    @Mock
+    private TokenService tokenService;
 
-        var credenciais = ArgumentCaptor.forClass(UsernamePasswordAuthenticationToken.class);
-        verify(authenticationManager).authenticate(credenciais.capture());
-        assertEquals("joao@example.com", credenciais.getValue().getPrincipal());
-        assertEquals("SenhaDeTeste123!", credenciais.getValue().getCredentials());
-        assertEquals(token, resposta);
+    @Mock
+    private UsuarioDetailsService.Principal principal;
+
+    @InjectMocks
+    private AuthService authService;
+
+    @Test
+    @DisplayName("Deve gerar token para o primeiro acesso")
+    void deveGerarTokenParaPrimeiroAcesso() {
+        LoginRequest pedido = new LoginRequest("joao@example.com", "SenhaDeTeste123!");
+        LoginResponse token = new LoginResponse("token-de-teste", "Bearer", 900, true);
+        simularAutenticacao(pedido, true);
+        Mockito.when(tokenService.gerarToken(42, true)).thenReturn(token);
+
+        LoginResponse resposta = authService.login(pedido);
+
+        Assertions.assertEquals(token, resposta);
     }
 
     @Test
-    void credenciaisInvalidasNaoGeramToken() {
-        when(authenticationManager.authenticate(any())).thenThrow(new BadCredentialsException("Credenciais inválidas!"));
-        var servico = new AuthService(authenticationManager, tokenService);
+    @DisplayName("Deve gerar token para um acesso comum")
+    void deveGerarTokenParaAcessoComum() {
+        LoginRequest pedido = new LoginRequest("joao@example.com", "SenhaDeTeste123!");
+        LoginResponse token = new LoginResponse("token-de-teste", "Bearer", 900, false);
+        simularAutenticacao(pedido, false);
+        Mockito.when(tokenService.gerarToken(42, false)).thenReturn(token);
 
-        assertThrows(BadCredentialsException.class,
-                () -> servico.login(new LoginRequest("joao@example.com", "senha-incorreta")));
+        LoginResponse resposta = authService.login(pedido);
 
-        verifyNoInteractions(tokenService);
+        Assertions.assertEquals(token, resposta);
     }
 
     @Test
-    void usuarioDesativadoNaoRecebeToken() {
-        when(authenticationManager.authenticate(any())).thenThrow(new DisabledException("Usuário desativado"));
-        var servico = new AuthService(authenticationManager, tokenService);
+    @DisplayName("Deve rejeitar credenciais inválidas sem gerar token")
+    void deveRejeitarCredenciaisInvalidasSemGerarToken() {
+        LoginRequest pedido = new LoginRequest("joao@example.com", "senha-incorreta");
+        Mockito.when(authenticationManager.authenticate(Mockito.any())).thenAnswer(invocacao -> {
+            throw new BadCredentialsException("Credenciais inválidas!");
+        });
 
-        assertThrows(DisabledException.class,
-                () -> servico.login(new LoginRequest("joao@example.com", "SenhaDeTeste123!")));
+        Assertions.assertThrows(BadCredentialsException.class, () -> authService.login(pedido));
 
-        verifyNoInteractions(tokenService);
+        Mockito.verify(tokenService, Mockito.never()).gerarToken(Mockito.any(), Mockito.anyBoolean());
+    }
+
+    @Test
+    @DisplayName("Deve rejeitar usuário desativado sem gerar token")
+    void deveRejeitarUsuarioDesativadoSemGerarToken() {
+        LoginRequest pedido = new LoginRequest("joao@example.com", "SenhaDeTeste123!");
+        Mockito.when(authenticationManager.authenticate(Mockito.any())).thenAnswer(invocacao -> {
+            throw new DisabledException("Usuário desativado");
+        });
+
+        Assertions.assertThrows(DisabledException.class, () -> authService.login(pedido));
+
+        Mockito.verify(tokenService, Mockito.never()).gerarToken(Mockito.any(), Mockito.anyBoolean());
+    }
+
+    private void simularAutenticacao(LoginRequest pedido, boolean primeiroAcesso) {
+        Mockito.when(principal.getId()).thenReturn(42);
+        Mockito.when(principal.isPrimeiroAcesso()).thenReturn(primeiroAcesso);
+        Authentication autenticacao = new UsernamePasswordAuthenticationToken(principal, null, List.of());
+        Mockito.when(authenticationManager.authenticate(Mockito.any())).thenAnswer(invocacao -> {
+            Authentication credenciais = invocacao.getArgument(0);
+            Assertions.assertEquals(pedido.email(), credenciais.getPrincipal());
+            Assertions.assertEquals(pedido.senha(), credenciais.getCredentials());
+            return autenticacao;
+        });
     }
 }
