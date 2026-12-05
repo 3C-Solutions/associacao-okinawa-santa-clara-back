@@ -23,6 +23,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -470,16 +472,81 @@ class FinanceiroDashboardTest {
             }
         }
 
-        @Test
+        @ParameterizedTest
+        @CsvSource({"1999, 1", "2101, 1", "2026, 0", "2026, 13"})
         @DisplayName("Deve lançar exceção quando o ano ou mês da exportação for inválido")
-        void deveLancarExcecaoQuandoAnoOuMesDaExportacaoForInvalido() {
+        void deveLancarExcecaoQuandoAnoOuMesDaExportacaoForInvalido(int ano, int mes) {
             ResponseStatusException exception = Assertions.assertThrows(ResponseStatusException.class,
-                    () -> service.exportarXlsx(1999, 1, null, null, null, null, null));
+                    () -> service.exportarXlsx(ano, mes, null, null, null, null, null));
 
             Assertions.assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
             Assertions.assertEquals("Ano ou mes invalido", exception.getReason());
-            Mockito.verify(despesas, Mockito.never()).findAll();
-            Mockito.verify(entradas, Mockito.never()).findAll();
+            verificarQueRepositoriosNaoForamConsultados();
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+                "2026-11-15, , No limite, Depois do limite",
+                ", 2026-11-15, Antes do limite, No limite"
+        })
+        @DisplayName("Deve exportar lançamentos usando apenas o limite de data informado, inclusive")
+        void deveExportarComIntervaloParcial(LocalDate dataInicio, LocalDate dataFim,
+                                            String primeiraDescricao, String segundaDescricao) throws Exception {
+            LocalDate limite = LocalDate.of(2026, 11, 15);
+            Despesas antes = criarDespesa(1, limite.minusDays(1),
+                    "Antes do limite", "Utilidades", "10.00", "Pendente");
+            Despesas noLimite = criarDespesa(2, limite,
+                    "No limite", "Utilidades", "20.00", "Pendente");
+            Despesas depois = criarDespesa(3, limite.plusDays(1),
+                    "Depois do limite", "Utilidades", "30.00", "Pendente");
+            Mockito.when(despesas.findAll()).thenReturn(List.of(antes, noLimite, depois));
+
+            byte[] arquivo = service.exportarXlsx(2026, 11, dataInicio, dataFim, null, null, null);
+
+            try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(arquivo))) {
+                XSSFSheet planilha = workbook.getSheet("Financeiro");
+                Assertions.assertEquals(3, planilha.getPhysicalNumberOfRows());
+                Assertions.assertEquals(primeiraDescricao, planilha.getRow(1).getCell(1).getStringCellValue());
+                Assertions.assertEquals(segundaDescricao, planilha.getRow(2).getCell(1).getStringCellValue());
+            }
+        }
+
+        @Test
+        @DisplayName("Deve ignorar filtros em branco e exportar apenas lançamentos que correspondem à busca")
+        void deveIgnorarFiltrosEmBrancoEAplicarBusca() throws Exception {
+            LocalDate data = LocalDate.of(2026, 11, 15);
+            Despesas correspondente = criarDespesa(1, data, "Compra de livros", "Material", "20.00", "Pendente");
+            Despesas semCorrespondencia = criarDespesa(2, data, "Conta de luz", "Utilidades", "30.00", "Pendente");
+            configurarEntrada(primeiraEntrada, 3, data, "Doação", "Livros", "40.00", "Recebido");
+            Mockito.when(despesas.findAll()).thenReturn(List.of(correspondente, semCorrespondencia));
+            Mockito.when(entradas.findAll()).thenReturn(List.of(primeiraEntrada));
+
+            byte[] arquivo = service.exportarXlsx(2026, 11, null, null, "   ", "   ", " LIVROS ");
+
+            try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(arquivo))) {
+                XSSFSheet planilha = workbook.getSheet("Financeiro");
+                Assertions.assertEquals(3, planilha.getPhysicalNumberOfRows());
+                Assertions.assertEquals("Compra de livros", planilha.getRow(1).getCell(1).getStringCellValue());
+                Assertions.assertEquals("Doação", planilha.getRow(2).getCell(1).getStringCellValue());
+            }
+        }
+
+        @Test
+        @DisplayName("Deve excluir lançamentos sem status ou com status diferente ao filtrar por pendente")
+        void deveExportarApenasLancamentosPendentes() throws Exception {
+            LocalDate data = LocalDate.of(2026, 11, 15);
+            Despesas semStatus = criarDespesa(1, data, "Despesa sem status", "Material", "10.00", null);
+            Despesas paga = criarDespesa(2, data, "Despesa paga", "Material", "20.00", "Pago");
+            Despesas pendente = criarDespesa(3, data, "Despesa pendente", "Material", "30.00", " pEnDeNtE ");
+            Mockito.when(despesas.findAll()).thenReturn(List.of(semStatus, paga, pendente));
+
+            byte[] arquivo = service.exportarXlsx(2026, 11, null, null, null, "PENDENTE", null);
+
+            try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(arquivo))) {
+                XSSFSheet planilha = workbook.getSheet("Financeiro");
+                Assertions.assertEquals(2, planilha.getPhysicalNumberOfRows());
+                Assertions.assertEquals("Despesa pendente", planilha.getRow(1).getCell(1).getStringCellValue());
+            }
         }
 
         @Test
