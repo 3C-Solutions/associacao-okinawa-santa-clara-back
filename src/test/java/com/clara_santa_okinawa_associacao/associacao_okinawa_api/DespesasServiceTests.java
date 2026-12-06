@@ -59,6 +59,38 @@ class DespesasServiceTests {
         }
 
         @Test
+        @DisplayName("Deve rejeitar descrição curta após remover espaços sem consultar a família ou gravar")
+        void deveRejeitarDescricaoCurta() {
+            DespesasCreateRequest pedido = new DespesasCreateRequest(LocalDate.of(2026, 11, 3),
+                    " ab ", "Outros", BigDecimal.ONE, "Pendente", null, 9);
+
+            ResponseStatusException falha = Assertions.assertThrows(ResponseStatusException.class,
+                    () -> despesasService.criar(pedido, 7));
+
+            Assertions.assertEquals(HttpStatus.BAD_REQUEST, falha.getStatusCode());
+            Assertions.assertEquals("Descreva a despesa com pelo menos 3 caracteres", falha.getReason());
+            Mockito.verifyNoInteractions(despesas, familias);
+        }
+
+        @Test
+        @DisplayName("Deve gravar o vínculo com a família existente e o usuário autenticado")
+        void deveCadastrarComFamiliaExistente() {
+            DespesasCreateRequest pedido = new DespesasCreateRequest(LocalDate.of(2026, 11, 3),
+                    "Materiais", "Outros", BigDecimal.ONE, "Pendente", 999, 9);
+            Mockito.when(familias.existsById(9)).thenReturn(true);
+            Mockito.when(despesas.save(Mockito.any(Despesas.class)))
+                    .thenAnswer(invocacao -> invocacao.getArgument(0));
+
+            DespesasResponse resposta = despesasService.criar(pedido, 7);
+
+            Assertions.assertEquals(9, resposta.fkFamilia());
+            Assertions.assertEquals(7, resposta.fkUsuario());
+            Mockito.verify(despesas).save(Mockito.argThat(despesa ->
+                    Integer.valueOf(9).equals(despesa.getFkFamilia())
+                            && Integer.valueOf(7).equals(despesa.getFkUsuario())));
+        }
+
+        @Test
         @DisplayName("Deve rejeitar o cadastro se a família não existir")
         void deveRejeitarFamiliaInexistente() {
             DespesasCreateRequest pedido = new DespesasCreateRequest(LocalDate.of(2026, 11, 3),
@@ -123,6 +155,44 @@ class DespesasServiceTests {
 
             Assertions.assertEquals(HttpStatus.CONFLICT, falha.getStatusCode());
             Mockito.verify(despesas, Mockito.never()).save(Mockito.any());
+        }
+
+        @Test
+        @DisplayName("Deve pagar a despesa pendente sem consultar reembolso quando não houver vínculo")
+        void deveConfirmarDespesaSemReembolso() {
+            Despesas despesa = despesa("Pendente");
+            Mockito.when(despesas.findById(1)).thenReturn(Optional.of(despesa));
+            Mockito.when(despesas.save(despesa)).thenReturn(despesa);
+
+            DespesasResponse resposta = despesasService.confirmar(1);
+
+            Assertions.assertEquals("Pago", resposta.status());
+            Assertions.assertEquals("Pago", despesa.getStatus());
+            Mockito.verify(despesas).save(despesa);
+            Mockito.verifyNoInteractions(lancamentos);
+        }
+
+        @Test
+        @DisplayName("Deve preservar os status sem gravar quando o reembolso ainda não estiver aprovado")
+        void deveRejeitarPagamentoDeReembolsoNaoAprovado() {
+            Despesas despesa = despesa("Pendente");
+            despesa.setFkReembolso(12);
+            Lancamento reembolso = new Lancamento();
+            reembolso.setId(12);
+            reembolso.setStatus("Pendente");
+            Mockito.when(despesas.findById(1)).thenReturn(Optional.of(despesa));
+            Mockito.when(lancamentos.buscarParaAtualizacao(12, Lancamento.TIPO_REEMBOLSO))
+                    .thenReturn(Optional.of(reembolso));
+
+            ResponseStatusException falha = Assertions.assertThrows(ResponseStatusException.class,
+                    () -> despesasService.confirmar(1));
+
+            Assertions.assertEquals(HttpStatus.CONFLICT, falha.getStatusCode());
+            Assertions.assertEquals("Somente reembolso aprovado pode ser pago", falha.getReason());
+            Assertions.assertEquals("Pendente", despesa.getStatus());
+            Assertions.assertEquals("Pendente", reembolso.getStatus());
+            Mockito.verify(despesas, Mockito.never()).save(Mockito.any());
+            Mockito.verify(lancamentos, Mockito.never()).save(Mockito.any());
         }
 
         @Test
