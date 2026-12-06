@@ -12,10 +12,6 @@ por `imagem.nome_arquivo` em `imagem_conteudo`, usando o mesmo ID. Preserve
 conteúdos já gravados no banco. Quando o arquivo original estiver indisponível,
 reenvie a imagem pela edição do departamento. Os IDs e as URLs permanecem iguais.
 
-Para validar o cadastro, a substituição, a exclusão e o rollback, configure
-`IMAGEM_INTEGRATION=true` e execute `mvnw.cmd -Dtest=ImagemIntegrationTests test`
-com as variáveis da aplicação apontando para um PostgreSQL de teste descartável.
-
 ## Notícias
 
 O Hibernate prepara as tabelas no ambiente local com `ddl-auto: update`.
@@ -42,10 +38,6 @@ WHERE NOT EXISTS (
 - `PATCH /noticias/{id}/status` recebe `RASCUNHO` ou `PUBLICADO` no
   campo JSON `status`. A gestão exige `GERENCIAR_NOTICIAS` e as alterações
   por ID respeitam o público da notícia.
-
-Para validar a persistência e a visibilidade das capas, use um PostgreSQL de
-teste descartável e execute `mvnw.cmd -Dtest=NoticiasIntegrationTests test`
-com `NOTICIAS_INTEGRATION=true`.
 
 ## Seleção de famílias no financeiro
 
@@ -74,10 +66,6 @@ A segunda cria `entradas_financeiras` sem alterar os pagamentos existentes.
 O corpo de criação/edição recebe `data`, `descricao`, `categoria`, `valor`,
 `status` (`Pendente` ou `Recebido`) e `fkFamilia` opcional. O responsável é
 extraído do token e preservado na edição. Somente `Recebido` soma aos saldos.
-
-Para testar o ciclo completo contra um banco preparado, importe o `.env`, defina
-`FINANCE_INTEGRATION=true` e execute o teste `EntradasFinanceirasIntegrationTests`.
-Os testes são transacionais e fazem rollback, sem deixar lançamentos de teste.
 
 ## Autenticação e JWT
 
@@ -183,15 +171,17 @@ de reiniciar. A conta continua salva no banco.
 O cadastro normal de usuários gera uma senha aleatória e atualmente não implementa
 sua entrega nem recuperação. Para o primeiro acesso local, utilize a carga inicial.
 
-## Verificar a autenticação sem banco
+## Executar os testes sem banco
+
+Com o JDK 21, execute a suíte e gere o relatório JaCoCo:
 
 ```powershell
-.\mvnw.cmd "-Dtest=AutenticacaoSwaggerTests,UsuarioTesteInitializerTests" test
+.\mvnw.cmd clean verify
 ```
 
-Os testes de autenticação usam a configuração real de segurança e JWT, com
-repositórios simulados. O teste original `contextLoads` precisa das variáveis de
-ambiente e do PostgreSQL para iniciar o contexto completo.
+A suíte roda sem PostgreSQL e sem flags de integração. O relatório fica em
+`target/site/jacoco/index.html`. A fase `verify` exige pelo menos 70% de
+cobertura global de ramificações.
 
 ## Cadastro de funções do sistema
 
@@ -348,13 +338,12 @@ A funcionalidade de código exato `TELA_FAMILIAS` deve existir no catálogo e se
 às funções autorizadas. Esta entrega não insere nem concede permissões no banco.
 Não há endpoints de edição ou exclusão de famílias nesta etapa.
 
-Verificação sem banco externo: `FamiliaServiceTests` cobre consulta, compatibilidade do
-cadastro anterior e commit/rollback por proxy transacional com persistência simulada.
-`AutenticacaoSwaggerTests` cobre os contratos HTTP, validações e permissões.
-Esses testes não substituem uma validação de persistência no PostgreSQL do ambiente.
+`FamiliaServiceTests` cobre a consulta e a compatibilidade do cadastro anterior.
+`FamiliaServiceTransacaoTests` verifica commit e rollback por proxy transacional
+com persistência simulada.
 
 ```powershell
-.\mvnw.cmd "-Dtest=AutenticacaoSwaggerTests,UsuarioTesteInitializerTests" test
+.\mvnw.cmd "-Dtest=FamiliaServiceTests,FamiliaServiceTransacaoTests" test
 ```
 
 ## Dashboard financeiro
@@ -376,8 +365,7 @@ Testes sem PostgreSQL ou envio de e-mail (JDK 21):
 .\mvnw.cmd '-Dtest=FinanceiroDashboardTest,DespesasServiceTests,DespesasCreateRequestTest,AuthServiceTests,UsuarioTesteInitializerTests' test
 ```
 
-O teste genérico `contextLoads` continua dependendo da configuração real de banco,
-JWT e e-mail. Os testes financeiros e de autenticação usam repositórios simulados.
+Os testes financeiros e de autenticação usam dependências simuladas.
 
 ## Solicitações de reembolso
 
@@ -447,8 +435,6 @@ Após trocar a senha, o front encerra a sessão do navegador atual e solicita no
 Os JWTs já emitidos continuam válidos até expirar; não foi acrescentado controle de versão
 nem revogação global. O `/auth/me` mantém seu contrato e é recarregado após editar o perfil.
 
-`AutenticacaoSwaggerTests` verifica os novos contratos com serviço real e repositório
-simulado: isolamento por JWT, acesso sem permissões de telas, proteção de campos,
-conflito de e-mail, troca de login, comparação BCrypt e validações de senha. Não usa
-PostgreSQL nem envia e-mails. A configuração do teste também corrige a lista de imports
-que estava quebrada após o merge das funcionalidades financeiras e de famílias.
+`MinhaContaServiceTests` usa repositório e codificador simulados para testar a
+consulta da conta, a atualização de dados, o conflito de e-mail e as regras de
+troca de senha.
