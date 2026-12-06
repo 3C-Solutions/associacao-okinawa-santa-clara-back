@@ -2,6 +2,7 @@ package com.clara_santa_okinawa_associacao.associacao_okinawa_api;
 
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Departamento;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Familia;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.FuncaoSistema;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Matricula;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Usuario;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.exceptions.RecursoNaoEncontradoException;
@@ -9,6 +10,7 @@ import com.clara_santa_okinawa_associacao.associacao_okinawa_api.exceptions.Regr
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.DepartamentoRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.FamiliaRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.MatriculaRepository;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.SolicitacaoDepartamentoRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.UsuarioRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.services.MatriculaService;
 import org.junit.jupiter.api.DisplayName;
@@ -59,6 +61,9 @@ class MatriculaServiceTests {
 
     @Mock
     private DepartamentoRepository departamentos;
+
+    @Mock
+    private SolicitacaoDepartamentoRepository solicitacoes;
 
     @InjectMocks
     private MatriculaService service;
@@ -145,6 +150,50 @@ class MatriculaServiceTests {
 
             assertRegraSemGravar("O departamento atingiu o limite máximo de vagas.",
                     () -> service.cadastrar(matricula));
+        }
+
+        @Test
+        void deveBloquearMatriculaAtivaDuplicada() {
+            configurarVinculos(departamentoAtivo());
+            when(matriculas.existsByUsuario_IdAndDepartamento_IdAndAtivoTrue(USUARIO_ID, DEPARTAMENTO_ID))
+                    .thenReturn(true);
+
+            assertRegraSemGravar("O associado já possui uma matrícula ativa neste departamento.",
+                    () -> service.cadastrar(matriculaValida()));
+
+            verificarQueNaoContouVagas();
+        }
+
+        @Test
+        void deveRejeitarAssociadoInativo() {
+            var usuarioInativo = usuario();
+            usuarioInativo.setAtivo(false);
+            when(usuarios.findById(USUARIO_ID)).thenReturn(Optional.of(usuarioInativo));
+
+            assertRegraSemGravar("Não é possível matricular um associado inativo.",
+                    () -> service.cadastrar(matriculaValida()));
+
+            verifyNoInteractions(familias, departamentos);
+        }
+
+        @Test
+        void deveImpedirMatriculaQuandoUsuarioLogadoNaoForResponsavel() {
+            var departamento = departamentoAtivo();
+            departamento.setResponsavelDepartamento(usuario());
+            var diretoria = new Usuario();
+            diretoria.setId(99);
+            diretoria.setAtivo(true);
+            var funcao = new FuncaoSistema();
+            funcao.setNome("Diretoria");
+            diretoria.setFuncaoSistema(funcao);
+            var email = "diretoria@teste.com";
+            when(usuarios.findByEmail(email)).thenReturn(Optional.of(diretoria));
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamento));
+
+            assertRegraSemGravar("Você não pode matricular associados neste departamento.",
+                    () -> service.cadastrar(matriculaValida(), email));
+
+            verifyNoInteractions(matriculas, solicitacoes);
         }
 
         @ParameterizedTest
@@ -381,6 +430,7 @@ class MatriculaServiceTests {
     private static Usuario usuario() {
         var usuario = new Usuario();
         usuario.setId(USUARIO_ID);
+        usuario.setAtivo(true);
         return usuario;
     }
 

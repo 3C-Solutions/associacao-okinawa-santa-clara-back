@@ -2,6 +2,7 @@ package com.clara_santa_okinawa_associacao.associacao_okinawa_api;
 
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Departamento;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Familia;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.FuncaoSistema;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Imagem;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Usuario;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.exceptions.RecursoEmUsoException;
@@ -10,6 +11,8 @@ import com.clara_santa_okinawa_associacao.associacao_okinawa_api.exceptions.Regr
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.DepartamentoRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.FamiliaRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.MatriculaRepository;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.PagamentoDepartamentoRepository;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.SolicitacaoDepartamentoRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.UsuarioRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.services.DepartamentoService;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.services.ImagemService;
@@ -26,13 +29,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
 
+import java.math.BigDecimal;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -44,9 +50,12 @@ import static org.mockito.Mockito.when;
 class DepartamentoServiceTests {
 
     private static final int DEPARTAMENTO_ID = 10;
+    private static final int DIRETORIA_ID = 15;
     private static final int RESPONSAVEL_ID = 20;
     private static final int FAMILIA_ID = 30;
     private static final int IMAGEM_ID = 40;
+    private static final String DIRETORIA = "diretoria@teste.com";
+    private static final String RESPONSAVEL = "responsavel@teste.com";
     private static final String NOME = "Taiko";
     private static final String DIA = "Sábado";
     private static final LocalTime HORARIO = LocalTime.of(14, 0);
@@ -56,6 +65,12 @@ class DepartamentoServiceTests {
 
     @Mock
     private MatriculaRepository matriculas;
+
+    @Mock
+    private SolicitacaoDepartamentoRepository solicitacoes;
+
+    @Mock
+    private PagamentoDepartamentoRepository pagamentos;
 
     @Mock
     private UsuarioRepository usuarios;
@@ -76,6 +91,7 @@ class DepartamentoServiceTests {
         @Test
         @DisplayName("Deve salvar o departamento com a imagem e os vínculos encontrados")
         void deveCadastrarDepartamento() {
+            autenticarDiretoria();
             var departamento = departamentoValido();
             var responsavel = responsavel();
             var familia = familia();
@@ -86,7 +102,7 @@ class DepartamentoServiceTests {
             when(imagens.cadastrar(arquivo)).thenReturn(imagem);
             when(departamentos.save(departamento)).thenReturn(departamento);
 
-            assertSame(departamento, service.cadastrar(departamento, arquivo));
+            assertSame(departamento, service.cadastrar(departamento, arquivo, DIRETORIA));
 
             assertSame(imagem, departamento.getImagem());
             assertSame(responsavel, departamento.getResponsavelDepartamento());
@@ -96,8 +112,29 @@ class DepartamentoServiceTests {
         }
 
         @Test
+        void deveCadastrarSemImagem() {
+            autenticarDiretoria();
+            var departamento = departamentoValido();
+            configurarVinculosExistentes();
+            when(departamentos.save(departamento)).thenReturn(departamento);
+
+            assertSame(departamento, service.cadastrar(departamento, null, DIRETORIA));
+            assertNull(departamento.getImagem());
+            verifyNoInteractions(imagens);
+        }
+
+        @Test
+        void deveImpedirCadastroPorResponsavel() {
+            autenticarResponsavel();
+
+            assertRegraSemGravar("Somente a Diretoria pode realizar esta ação.",
+                    () -> service.cadastrar(departamentoValido(), null, RESPONSAVEL));
+        }
+
+        @Test
         @DisplayName("Deve cadastrar departamento inativo sem consultar conflito de horário")
         void deveIgnorarHorarioDoDepartamentoInativo() {
+            autenticarDiretoria();
             var departamento = departamentoValido();
             departamento.setAtivo(false);
             configurarVinculosExistentes();
@@ -105,7 +142,7 @@ class DepartamentoServiceTests {
             when(imagens.cadastrar(arquivo)).thenReturn(imagem());
             when(departamentos.save(departamento)).thenReturn(departamento);
 
-            assertSame(departamento, service.cadastrar(departamento, arquivo));
+            assertSame(departamento, service.cadastrar(departamento, arquivo, DIRETORIA));
 
             verify(departamentos, never()).existsByDiaSemanaIgnoreCaseAndHorarioAndAtivoTrue(DIA, HORARIO);
         }
@@ -115,32 +152,45 @@ class DepartamentoServiceTests {
         @ValueSource(strings = {"", "   "})
         @DisplayName("Deve rejeitar nome ausente ou em branco")
         void deveRejeitarNomeInvalido(String nome) {
+            autenticarDiretoria();
             var departamento = departamentoValido();
             departamento.setNome(nome);
 
             assertRegraSemGravar("O nome do departamento é obrigatório.",
-                    () -> service.cadastrar(departamento, arquivoDeImagem()));
+                    () -> service.cadastrar(departamento, arquivoDeImagem(), DIRETORIA));
         }
 
         @Test
         @DisplayName("Deve rejeitar nome duplicado ao consultar sem os espaços externos")
         void deveRejeitarNomeDuplicado() {
+            autenticarDiretoria();
             var departamento = departamentoValido();
             departamento.setNome(" " + NOME + " ");
             when(departamentos.existsByNomeIgnoreCase(NOME)).thenReturn(true);
 
             assertRegraSemGravar("Já existe um departamento cadastrado com esse nome.",
-                    () -> service.cadastrar(departamento, arquivoDeImagem()));
+                    () -> service.cadastrar(departamento, arquivoDeImagem(), DIRETORIA));
         }
 
         @Test
         @DisplayName("Deve rejeitar dia e horário já ocupados por outro departamento ativo")
         void deveRejeitarHorarioOcupado() {
+            autenticarDiretoria();
             var departamento = departamentoValido();
             when(departamentos.existsByDiaSemanaIgnoreCaseAndHorarioAndAtivoTrue(DIA, HORARIO)).thenReturn(true);
 
-            assertRegraSemGravar("Já existe um departamento ativo cadastrado nesse dia e horário.",
-                    () -> service.cadastrar(departamento, arquivoDeImagem()));
+            assertRegraSemGravar("Já existe um departamento ativo nesse dia e horário.",
+                    () -> service.cadastrar(departamento, arquivoDeImagem(), DIRETORIA));
+        }
+
+        @Test
+        void deveRejeitarMensalidadeNegativa() {
+            autenticarDiretoria();
+            var departamento = departamentoValido();
+            departamento.setValorMensal(BigDecimal.valueOf(-1));
+
+            assertRegraSemGravar("A mensalidade não pode ser negativa.",
+                    () -> service.cadastrar(departamento, null, DIRETORIA));
         }
 
         @ParameterizedTest
@@ -148,37 +198,40 @@ class DepartamentoServiceTests {
         @ValueSource(ints = {0, -1})
         @DisplayName("Deve rejeitar a quantidade de vagas ausente ou menor que um")
         void deveRejeitarQuantidadeDeVagasInvalida(Integer vagas) {
+            autenticarDiretoria();
             var departamento = departamentoValido();
             departamento.setQuantidadeVagas(vagas);
-            configurarVinculosExistentes();
 
-            assertRegraSemGravar("A quantidade de vagas deve ser maior que zero.",
-                    () -> service.cadastrar(departamento, arquivoDeImagem()));
+            assertRegraSemGravar("O limite de inscritos deve ser maior que zero.",
+                    () -> service.cadastrar(departamento, arquivoDeImagem(), DIRETORIA));
         }
 
         @ParameterizedTest
         @ValueSource(booleans = {true, false})
         @DisplayName("Deve rejeitar responsável ausente ou sem ID")
         void deveExigirResponsavelComId(boolean semResponsavel) {
+            autenticarDiretoria();
             var departamento = departamentoValido();
             departamento.setResponsavelDepartamento(semResponsavel ? null : new Usuario());
 
-            assertRegraSemGravar("É obrigatório informar o responsável pelo departamento.",
-                    () -> service.cadastrar(departamento, arquivoDeImagem()));
+            assertRegraSemGravar("É obrigatório informar o responsável.",
+                    () -> service.cadastrar(departamento, arquivoDeImagem(), DIRETORIA));
 
-            verifyNoInteractions(usuarios, familias);
+            verify(usuarios, never()).findById(any());
+            verifyNoInteractions(familias);
         }
 
         @Test
         @DisplayName("Deve informar quando o responsável não for encontrado")
         void deveRejeitarResponsavelInexistente() {
+            autenticarDiretoria();
             var departamento = departamentoValido();
             when(usuarios.findById(RESPONSAVEL_ID)).thenReturn(Optional.empty());
 
             var erro = assertThrows(RecursoNaoEncontradoException.class,
-                    () -> service.cadastrar(departamento, arquivoDeImagem()));
+                    () -> service.cadastrar(departamento, arquivoDeImagem(), DIRETORIA));
 
-            assertEquals("Responsável não encontrado com o ID: " + RESPONSAVEL_ID, erro.getMessage());
+            assertEquals("Responsável não encontrado.", erro.getMessage());
             verificarQueNaoGravou();
             verifyNoInteractions(familias);
         }
@@ -187,12 +240,13 @@ class DepartamentoServiceTests {
         @ValueSource(booleans = {true, false})
         @DisplayName("Deve rejeitar família ausente ou sem ID")
         void deveExigirFamiliaComId(boolean semFamilia) {
+            autenticarDiretoria();
             var departamento = departamentoValido();
             departamento.setFamilia(semFamilia ? null : new Familia());
             when(usuarios.findById(RESPONSAVEL_ID)).thenReturn(Optional.of(responsavel()));
 
             assertRegraSemGravar("É obrigatório informar a família do departamento.",
-                    () -> service.cadastrar(departamento, arquivoDeImagem()));
+                    () -> service.cadastrar(departamento, arquivoDeImagem(), DIRETORIA));
 
             verifyNoInteractions(familias);
         }
@@ -200,14 +254,15 @@ class DepartamentoServiceTests {
         @Test
         @DisplayName("Deve informar quando a família não for encontrada")
         void deveRejeitarFamiliaInexistente() {
+            autenticarDiretoria();
             var departamento = departamentoValido();
             when(usuarios.findById(RESPONSAVEL_ID)).thenReturn(Optional.of(responsavel()));
             when(familias.findById(FAMILIA_ID)).thenReturn(Optional.empty());
 
             var erro = assertThrows(RecursoNaoEncontradoException.class,
-                    () -> service.cadastrar(departamento, arquivoDeImagem()));
+                    () -> service.cadastrar(departamento, arquivoDeImagem(), DIRETORIA));
 
-            assertEquals("Família não encontrada com o ID: " + FAMILIA_ID, erro.getMessage());
+            assertEquals("Família não encontrada.", erro.getMessage());
             verificarQueNaoGravou();
         }
     }
@@ -219,13 +274,15 @@ class DepartamentoServiceTests {
         @Test
         @DisplayName("Deve rejeitar a edição de um departamento inexistente")
         void deveRejeitarDepartamentoInexistente() {
+            autenticarDiretoria();
             when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.empty());
 
             assertThrows(RecursoNaoEncontradoException.class,
-                    () -> service.editar(DEPARTAMENTO_ID, departamentoValido(), arquivoDeImagem()));
+                    () -> service.editar(DEPARTAMENTO_ID, departamentoValido(), arquivoDeImagem(), DIRETORIA));
 
             verificarQueNaoGravou();
-            verifyNoInteractions(usuarios, familias);
+            verify(usuarios, never()).findById(any());
+            verifyNoInteractions(familias);
         }
 
         @ParameterizedTest
@@ -242,7 +299,7 @@ class DepartamentoServiceTests {
             var arquivo = enviarArquivoVazio ? new MockMultipartFile("imagem", new byte[0]) : null;
             prepararEdicao(atual);
 
-            assertSame(atual, service.editar(DEPARTAMENTO_ID, atualizado, arquivo));
+            assertSame(atual, service.editar(DEPARTAMENTO_ID, atualizado, arquivo, DIRETORIA));
 
             assertEquals(NOME, atual.getNome());
             assertEquals(25, atual.getQuantidadeVagas());
@@ -261,7 +318,7 @@ class DepartamentoServiceTests {
             var arquivo = arquivoDeImagem();
             prepararEdicao(atual);
 
-            var editado = service.editar(DEPARTAMENTO_ID, departamentoValido(), arquivo);
+            var editado = service.editar(DEPARTAMENTO_ID, departamentoValido(), arquivo, DIRETORIA);
 
             assertSame(imagem, editado.getImagem());
             verify(imagens).editar(IMAGEM_ID, arquivo);
@@ -277,13 +334,28 @@ class DepartamentoServiceTests {
             prepararEdicao(atual);
             when(imagens.cadastrar(arquivo)).thenReturn(imagem);
 
-            var editado = service.editar(DEPARTAMENTO_ID, departamentoValido(), arquivo);
+            var editado = service.editar(DEPARTAMENTO_ID, departamentoValido(), arquivo, DIRETORIA);
 
             assertSame(imagem, editado.getImagem());
             verify(imagens, never()).editar(any(), any());
         }
 
+        @Test
+        void deveBloquearReducaoDoLimiteAbaixoDasMatriculasAtivas() {
+            autenticarResponsavel();
+            var atual = departamentoValido();
+            var atualizado = departamentoValido();
+            atualizado.setQuantidadeVagas(2);
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(atual));
+            configurarVinculosExistentes();
+            when(matriculas.countByDepartamento_IdAndAtivoTrue(DEPARTAMENTO_ID)).thenReturn(3L);
+
+            assertRegraSemGravar("O limite de inscritos não pode ser menor que o total de matrículas ativas (3).",
+                    () -> service.editar(DEPARTAMENTO_ID, atualizado, null, RESPONSAVEL));
+        }
+
         private void prepararEdicao(Departamento atual) {
+            autenticarDiretoria();
             when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(atual));
             configurarVinculosExistentes();
             when(departamentos.save(atual)).thenReturn(atual);
@@ -297,19 +369,23 @@ class DepartamentoServiceTests {
         @Test
         @DisplayName("Deve listar todos os departamentos")
         void deveListarDepartamentos() {
+            autenticarDiretoria();
             var encontrados = List.of(departamentoValido());
             when(departamentos.findAll()).thenReturn(encontrados);
 
-            assertEquals(encontrados, service.listar());
+            assertEquals(encontrados, service.listar(DIRETORIA));
         }
 
         @Test
-        @DisplayName("Deve listar os departamentos ativos na ordem por nome do repositório")
+        @DisplayName("Deve listar os departamentos ativos e publicados na ordem por nome do repositório")
         void deveListarDepartamentosAtivos() {
             var alfa = departamentoValido();
             alfa.setNome("Alfa");
-            var ativos = List.of(alfa, departamentoValido());
-            when(departamentos.findByAtivoTrueOrderByNomeAsc()).thenReturn(ativos);
+            alfa.setExibirSite(true);
+            var publicado = departamentoValido();
+            publicado.setExibirSite(true);
+            var ativos = List.of(alfa, publicado);
+            when(departamentos.findByAtivoTrueAndExibirSiteTrueOrderByNomeAsc()).thenReturn(ativos);
 
             assertEquals(ativos, service.listarAtivos());
         }
@@ -336,44 +412,138 @@ class DepartamentoServiceTests {
     }
 
     @Nested
+    @DisplayName("Alterar estado e publicação do departamento")
+    class AlterarEstadoTeste {
+
+        @Test
+        void devePublicarDepartamentoAtivoComoDiretoria() {
+            autenticarDiretoria();
+            var departamento = departamentoValido();
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamento));
+            when(departamentos.save(departamento)).thenReturn(departamento);
+
+            var salvo = service.alterarExibicaoSite(DEPARTAMENTO_ID, true, DIRETORIA);
+
+            assertTrue(salvo.getExibirSite());
+            assertTrue(salvo.getAtivo());
+            verify(departamentos).save(departamento);
+        }
+
+        @Test
+        void deveImpedirResponsavelAlterarExibicaoSite() {
+            autenticarResponsavel();
+
+            assertRegraSemGravar("Somente a Diretoria pode realizar esta ação.",
+                    () -> service.alterarExibicaoSite(DEPARTAMENTO_ID, true, RESPONSAVEL));
+        }
+
+        @Test
+        void deveImpedirResponsavelAlterarEstadoAtivo() {
+            autenticarResponsavel();
+
+            assertRegraSemGravar("Somente a Diretoria pode realizar esta ação.",
+                    () -> service.alterarAtivo(DEPARTAMENTO_ID, false, RESPONSAVEL));
+        }
+
+        @Test
+        void deveImpedirPublicarDepartamentoInativo() {
+            autenticarDiretoria();
+            var departamento = departamentoValido();
+            departamento.setAtivo(false);
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamento));
+
+            assertRegraSemGravar("Ative o departamento antes de publicá-lo no site.",
+                    () -> service.alterarExibicaoSite(DEPARTAMENTO_ID, true, DIRETORIA));
+        }
+    }
+
+    @Nested
     @DisplayName("Excluir departamento")
     class ExcluirTeste {
 
         @Test
         @DisplayName("Deve impedir a exclusão quando há matrícula vinculada")
         void deveBloquearExclusaoComMatricula() {
+            autenticarDiretoria();
             var departamento = departamentoValido();
             departamento.setImagem(imagem());
             when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamento));
             when(matriculas.existsByDepartamento_Id(DEPARTAMENTO_ID)).thenReturn(true);
 
-            assertThrows(RecursoEmUsoException.class, () -> service.excluir(DEPARTAMENTO_ID));
+            assertThrows(RecursoEmUsoException.class, () -> service.excluir(DEPARTAMENTO_ID, DIRETORIA));
 
             verify(departamentos, never()).delete(any(Departamento.class));
             verifyNoInteractions(imagens);
         }
 
         @Test
-        @DisplayName("Deve excluir departamento sem matrícula e sem imagem")
-        void deveExcluirSemImagem() {
+        void deveBloquearExclusaoComSolicitacoes() {
+            autenticarDiretoria();
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamentoValido()));
+            when(solicitacoes.existsByDepartamento_Id(DEPARTAMENTO_ID)).thenReturn(true);
+
+            assertThrows(RecursoEmUsoException.class, () -> service.excluir(DEPARTAMENTO_ID, DIRETORIA));
+            verify(departamentos, never()).delete(any(Departamento.class));
+        }
+
+        @Test
+        void deveBloquearExclusaoComPagamentos() {
+            autenticarDiretoria();
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamentoValido()));
+            when(pagamentos.existsByFkDepartamento(DEPARTAMENTO_ID)).thenReturn(true);
+
+            assertThrows(RecursoEmUsoException.class, () -> service.excluir(DEPARTAMENTO_ID, DIRETORIA));
+            verify(departamentos, never()).delete(any(Departamento.class));
+        }
+
+        @Test
+        void deveImpedirExclusaoPorOutroResponsavel() {
+            when(usuarios.findByEmail(RESPONSAVEL))
+                    .thenReturn(Optional.of(usuario(99, "Responsável de departamento")));
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamentoValido()));
+
+            var erro = assertThrows(RegraNegocioException.class,
+                    () -> service.excluir(DEPARTAMENTO_ID, RESPONSAVEL));
+
+            assertEquals("Você não tem permissão para excluir este departamento.", erro.getMessage());
+            verify(departamentos, never()).delete(any(Departamento.class));
+        }
+
+        @Test
+        void devePermitirResponsavelExcluirSeuDepartamentoSemVinculos() {
+            autenticarResponsavel();
             var departamento = departamentoValido();
             when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamento));
 
-            service.excluir(DEPARTAMENTO_ID);
+            service.excluir(DEPARTAMENTO_ID, RESPONSAVEL);
 
             verify(departamentos).delete(departamento);
+        }
+
+        @Test
+        @DisplayName("Deve excluir departamento sem matrícula e sem imagem")
+        void deveExcluirSemImagem() {
+            autenticarDiretoria();
+            var departamento = departamentoValido();
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamento));
+
+            service.excluir(DEPARTAMENTO_ID, DIRETORIA);
+
+            verify(departamentos).delete(departamento);
+            verify(departamentos, never()).save(any());
             verifyNoInteractions(imagens);
         }
 
         @Test
         @DisplayName("Deve solicitar a limpeza da imagem órfã depois de excluir o departamento")
         void deveLimparImagemAposExcluir() {
+            autenticarDiretoria();
             var departamento = departamentoValido();
             var imagem = imagem();
             departamento.setImagem(imagem);
             when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamento));
 
-            service.excluir(DEPARTAMENTO_ID);
+            service.excluir(DEPARTAMENTO_ID, DIRETORIA);
 
             var ordem = inOrder(departamentos, imagens);
             ordem.verify(departamentos).delete(departamento);
@@ -397,12 +567,23 @@ class DepartamentoServiceTests {
         when(familias.findById(FAMILIA_ID)).thenReturn(Optional.of(familia()));
     }
 
+    private void autenticarDiretoria() {
+        when(usuarios.findByEmail(DIRETORIA)).thenReturn(Optional.of(usuario(DIRETORIA_ID, "Diretoria")));
+    }
+
+    private void autenticarResponsavel() {
+        when(usuarios.findByEmail(RESPONSAVEL)).thenReturn(Optional.of(responsavel()));
+    }
+
     private static Departamento departamentoValido() {
         var departamento = new Departamento();
         departamento.setNome(NOME);
+        departamento.setDescricao("Aulas de música tradicional");
         departamento.setDiaSemana(DIA);
         departamento.setHorario(HORARIO);
+        departamento.setValorMensal(BigDecimal.ZERO);
         departamento.setAtivo(true);
+        departamento.setExibirSite(false);
         departamento.setQuantidadeVagas(20);
         departamento.setResponsavelDepartamento(responsavel());
         departamento.setFamilia(familia());
@@ -410,8 +591,16 @@ class DepartamentoServiceTests {
     }
 
     private static Usuario responsavel() {
+        return usuario(RESPONSAVEL_ID, "Responsável de departamento");
+    }
+
+    private static Usuario usuario(int id, String nomeFuncao) {
         var usuario = new Usuario();
-        usuario.setId(RESPONSAVEL_ID);
+        usuario.setId(id);
+        usuario.setAtivo(true);
+        var funcao = new FuncaoSistema();
+        funcao.setNome(nomeFuncao);
+        usuario.setFuncaoSistema(funcao);
         return usuario;
     }
 
