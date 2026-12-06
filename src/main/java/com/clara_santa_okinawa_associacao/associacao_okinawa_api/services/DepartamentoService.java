@@ -308,11 +308,6 @@ public class DepartamentoService {
     }
 
     private String normalizar(String valor) {
-
-        if (valor == null) {
-            return "";
-        }
-
         return Normalizer.normalize(
                 valor.trim().toLowerCase(Locale.ROOT),
                 Normalizer.Form.NFD
@@ -321,12 +316,9 @@ public class DepartamentoService {
 
     private boolean ehDiretoria(Usuario usuario) {
 
-        return usuario != null
-                && PerfilUsuario.de(
-                        usuario.getFuncaoSistema() == null
-                                ? null
-                                : usuario.getFuncaoSistema().getNome()
-                ).isDiretoria();
+        return PerfilUsuario.de(
+                usuario.getFuncaoSistema() == null ? null : usuario.getFuncaoSistema().getNome()
+        ).isDiretoria();
     }
 
     private void exigirDiretoria(Usuario usuario) {
@@ -340,12 +332,9 @@ public class DepartamentoService {
 
     private void exigirResponsavel(Usuario usuario) {
 
-        boolean responsavel = usuario != null
-                && PerfilUsuario.de(
-                        usuario.getFuncaoSistema() == null
-                                ? null
-                                : usuario.getFuncaoSistema().getNome()
-                ).isResponsavelDepartamento();
+        boolean responsavel = PerfilUsuario.de(
+                usuario.getFuncaoSistema() == null ? null : usuario.getFuncaoSistema().getNome()
+        ).isResponsavelDepartamento();
 
         if (!responsavel) {
             throw new RegraNegocioException(
