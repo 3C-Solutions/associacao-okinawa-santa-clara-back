@@ -6,11 +6,15 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.time.LocalTime;
 import java.util.List;
 
-public interface DepartamentoRepository extends JpaRepository<Departamento, Integer> {
+public interface DepartamentoRepository
+        extends JpaRepository<Departamento, Integer> {
 
     boolean existsByNomeIgnoreCase(String nome);
 
-    boolean existsByNomeIgnoreCaseAndIdNot(String nome, Integer id);
+    boolean existsByNomeIgnoreCaseAndIdNot(
+            String nome,
+            Integer id
+    );
 
     boolean existsByDiaSemanaIgnoreCaseAndHorarioAndAtivoTrue(
             String diaSemana,
@@ -25,6 +29,13 @@ public interface DepartamentoRepository extends JpaRepository<Departamento, Inte
 
     boolean existsByImagem_Id(Integer imagemId);
 
-    List<Departamento> findByAtivoTrueOrderByNomeAsc();
+    List<Departamento>
+    findByResponsavelDepartamento_IdOrderByNomeAsc(
+            Integer responsavelId
+    );
+    List<Departamento>
+    findByAtivoTrueAndExibirSiteTrueOrderByNomeAsc();
 
+    List<Departamento>
+    findByAtivoTrueOrderByNomeAsc();
 }

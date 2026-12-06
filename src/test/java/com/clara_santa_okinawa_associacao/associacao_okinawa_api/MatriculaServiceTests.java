@@ -2,13 +2,16 @@ package com.clara_santa_okinawa_associacao.associacao_okinawa_api;
 
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Departamento;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Familia;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.FuncaoSistema;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Matricula;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.SolicitacaoDepartamento;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Usuario;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.exceptions.RecursoNaoEncontradoException;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.exceptions.RegraNegocioException;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.DepartamentoRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.FamiliaRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.MatriculaRepository;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.SolicitacaoDepartamentoRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.UsuarioRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.services.MatriculaService;
 import org.junit.jupiter.api.DisplayName;
@@ -45,6 +48,12 @@ class MatriculaServiceTests {
     private static final int USUARIO_ID = 20;
     private static final int FAMILIA_ID = 30;
     private static final int DEPARTAMENTO_ID = 40;
+    private static final int RESPONSAVEL_ID = 50;
+    private static final int DIRETORIA_ID = 60;
+    private static final int OUTRO_USUARIO_ID = 77;
+    private static final String RESPONSAVEL = "responsavel@teste.com";
+    private static final String DIRETORIA = "diretoria@teste.com";
+    private static final String OUTRO_USUARIO = "outro@teste.com";
     private static final int VAGAS = 2;
     private static final LocalDate DATA_INICIO = LocalDate.of(2026, 6, 1);
 
@@ -60,12 +69,72 @@ class MatriculaServiceTests {
     @Mock
     private DepartamentoRepository departamentos;
 
+    @Mock
+    private SolicitacaoDepartamentoRepository solicitacoes;
+
     @InjectMocks
     private MatriculaService service;
 
     @Nested
     @DisplayName("Cadastrar matrícula")
     class CadastrarTeste {
+
+        @Test
+        void deveExigirIndicadorDeAtivo() {
+            var matricula = matriculaValida();
+            matricula.setAtivo(null);
+
+            assertRegraSemGravar("Informe se a matrícula está ativa.", () -> service.cadastrar(matricula));
+            verifyNoInteractions(usuarios, familias, departamentos);
+        }
+
+        @Test
+        void deveExigirDataDeInicio() {
+            var matricula = matriculaValida();
+            matricula.setDataInicioMatricula(null);
+
+            assertRegraSemGravar("Informe a data de início da matrícula.", () -> service.cadastrar(matricula));
+            verifyNoInteractions(usuarios, familias, departamentos);
+        }
+
+        @Test
+        void deveAprovarSolicitacaoPendenteAoCadastrarMatriculaPeloResponsavel() {
+            var matricula = matriculaValida();
+            var departamento = departamentoComResponsavel();
+            configurarVinculos(departamento);
+            autenticarResponsavel();
+            when(matriculas.save(matricula)).thenReturn(matricula);
+            var solicitacao = new SolicitacaoDepartamento();
+            solicitacao.setStatus("PENDENTE");
+            var pendentes = List.of(solicitacao);
+            when(solicitacoes.findByUsuario_IdAndDepartamento_IdAndStatus(USUARIO_ID, DEPARTAMENTO_ID, "PENDENTE"))
+                    .thenReturn(pendentes);
+
+            assertSame(matricula, service.cadastrar(matricula, RESPONSAVEL));
+
+            assertEquals("APROVADA", solicitacao.getStatus());
+            verify(matriculas).save(matricula);
+            verify(solicitacoes).saveAll(pendentes);
+        }
+
+        @Test
+        void deveRecusarCadastroQuandoUsuarioAutenticadoNaoForEncontrado() {
+            when(usuarios.findByEmail(RESPONSAVEL)).thenReturn(Optional.empty());
+
+            assertAusenteSemGravar("Usuário autenticado não encontrado.",
+                    () -> service.cadastrar(matriculaValida(), RESPONSAVEL));
+            verifyNoInteractions(familias, departamentos, solicitacoes);
+        }
+
+        @Test
+        void deveRecusarCadastroAutenticadoQuandoDepartamentoNaoForEncontrado() {
+            autenticarResponsavel();
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.empty());
+
+            assertAusenteSemGravar("Departamento não encontrado.",
+                    () -> service.cadastrar(matriculaValida(), RESPONSAVEL));
+            verifyNoInteractions(familias, solicitacoes);
+        }
 
         @Test
         @DisplayName("Deve salvar a matrícula ativa com os vínculos encontrados quando houver vaga")
@@ -145,6 +214,50 @@ class MatriculaServiceTests {
 
             assertRegraSemGravar("O departamento atingiu o limite máximo de vagas.",
                     () -> service.cadastrar(matricula));
+        }
+
+        @Test
+        void deveBloquearMatriculaAtivaDuplicada() {
+            configurarVinculos(departamentoAtivo());
+            when(matriculas.existsByUsuario_IdAndDepartamento_IdAndAtivoTrue(USUARIO_ID, DEPARTAMENTO_ID))
+                    .thenReturn(true);
+
+            assertRegraSemGravar("O associado já possui uma matrícula ativa neste departamento.",
+                    () -> service.cadastrar(matriculaValida()));
+
+            verificarQueNaoContouVagas();
+        }
+
+        @Test
+        void deveRejeitarAssociadoInativo() {
+            var usuarioInativo = usuario();
+            usuarioInativo.setAtivo(false);
+            when(usuarios.findById(USUARIO_ID)).thenReturn(Optional.of(usuarioInativo));
+
+            assertRegraSemGravar("Não é possível matricular um associado inativo.",
+                    () -> service.cadastrar(matriculaValida()));
+
+            verifyNoInteractions(familias, departamentos);
+        }
+
+        @Test
+        void deveImpedirMatriculaQuandoUsuarioLogadoNaoForResponsavel() {
+            var departamento = departamentoAtivo();
+            departamento.setResponsavelDepartamento(usuario());
+            var diretoria = new Usuario();
+            diretoria.setId(99);
+            diretoria.setAtivo(true);
+            var funcao = new FuncaoSistema();
+            funcao.setNome("Diretoria");
+            diretoria.setFuncaoSistema(funcao);
+            var email = "diretoria@teste.com";
+            when(usuarios.findByEmail(email)).thenReturn(Optional.of(diretoria));
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamento));
+
+            assertRegraSemGravar("Você não pode matricular associados neste departamento.",
+                    () -> service.cadastrar(matriculaValida(), email));
+
+            verifyNoInteractions(matriculas, solicitacoes);
         }
 
         @ParameterizedTest
@@ -290,6 +403,64 @@ class MatriculaServiceTests {
     class ConsultarTeste {
 
         @Test
+        void deveListarMatriculasAtivasDoDepartamentoParaDiretoria() {
+            when(usuarios.findByEmail(DIRETORIA)).thenReturn(Optional.of(usuarioComIdEFuncao(DIRETORIA_ID, "Diretoria")));
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamentoComResponsavel()));
+            var ativas = List.of(matriculaValida());
+            when(matriculas.findByDepartamento_IdAndAtivoTrue(DEPARTAMENTO_ID)).thenReturn(ativas);
+
+            assertEquals(ativas, service.listarPorDepartamento(DEPARTAMENTO_ID, DIRETORIA));
+        }
+
+        @Test
+        void deveListarMatriculasAtivasDoDepartamentoParaSeuResponsavel() {
+            autenticarResponsavel();
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamentoComResponsavel()));
+            var ativas = List.of(matriculaValida());
+            when(matriculas.findByDepartamento_IdAndAtivoTrue(DEPARTAMENTO_ID)).thenReturn(ativas);
+
+            assertEquals(ativas, service.listarPorDepartamento(DEPARTAMENTO_ID, RESPONSAVEL));
+        }
+
+        @ParameterizedTest
+        @NullSource
+        @ValueSource(strings = {"Responsável de departamento"})
+        void deveRecusarConsultaDeMatriculasPorTerceiros(String nomeFuncao) {
+            when(usuarios.findByEmail(OUTRO_USUARIO))
+                    .thenReturn(Optional.of(usuarioComIdEFuncao(OUTRO_USUARIO_ID, nomeFuncao)));
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamentoComResponsavel()));
+
+            var erro = assertThrows(RegraNegocioException.class,
+                    () -> service.listarPorDepartamento(DEPARTAMENTO_ID, OUTRO_USUARIO));
+
+            assertEquals("Você não pode visualizar os associados deste departamento.", erro.getMessage());
+            verifyNoInteractions(matriculas);
+        }
+
+        @Test
+        void deveInformarUsuarioAusenteNaConsultaPorDepartamento() {
+            when(usuarios.findByEmail(RESPONSAVEL)).thenReturn(Optional.empty());
+
+            var erro = assertThrows(RecursoNaoEncontradoException.class,
+                    () -> service.listarPorDepartamento(DEPARTAMENTO_ID, RESPONSAVEL));
+
+            assertEquals("Usuário não encontrado.", erro.getMessage());
+            verifyNoInteractions(departamentos, matriculas);
+        }
+
+        @Test
+        void deveInformarDepartamentoAusenteNaConsultaDeMatriculas() {
+            autenticarResponsavel();
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.empty());
+
+            var erro = assertThrows(RecursoNaoEncontradoException.class,
+                    () -> service.listarPorDepartamento(DEPARTAMENTO_ID, RESPONSAVEL));
+
+            assertEquals("Departamento não encontrado.", erro.getMessage());
+            verifyNoInteractions(matriculas);
+        }
+
+        @Test
         @DisplayName("Deve listar as matrículas encontradas no repositório")
         void deveListarMatriculas() {
             var encontradas = List.of(matriculaValida());
@@ -322,6 +493,52 @@ class MatriculaServiceTests {
     @Nested
     @DisplayName("Excluir matrícula")
     class ExcluirTeste {
+
+        @Test
+        void deveDesativarMatriculaEEncerrarSolicitacaoAprovadaPeloResponsavel() {
+            autenticarResponsavel();
+            var matricula = matriculaValida();
+            when(matriculas.findById(MATRICULA_ID)).thenReturn(Optional.of(matricula));
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamentoComResponsavel()));
+            var solicitacao = new SolicitacaoDepartamento();
+            solicitacao.setStatus("APROVADA");
+            var aprovadas = List.of(solicitacao);
+            when(solicitacoes.findByUsuario_IdAndDepartamento_IdAndStatus(USUARIO_ID, DEPARTAMENTO_ID, "APROVADA"))
+                    .thenReturn(aprovadas);
+
+            service.excluir(MATRICULA_ID, RESPONSAVEL);
+
+            assertFalse(matricula.getAtivo());
+            assertEquals("ENCERRADA", solicitacao.getStatus());
+            verify(solicitacoes).saveAll(aprovadas);
+            verify(matriculas, never()).delete(any(Matricula.class));
+        }
+
+        @Test
+        void devePreservarMatriculaQuandoOutroUsuarioSolicitarExclusao() {
+            when(usuarios.findByEmail(OUTRO_USUARIO))
+                    .thenReturn(Optional.of(usuarioComIdEFuncao(OUTRO_USUARIO_ID, "Responsável de departamento")));
+            var matricula = matriculaValida();
+            when(matriculas.findById(MATRICULA_ID)).thenReturn(Optional.of(matricula));
+            when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamentoComResponsavel()));
+
+            assertThrows(RegraNegocioException.class, () -> service.excluir(MATRICULA_ID, OUTRO_USUARIO));
+
+            assertTrue(matricula.getAtivo());
+            verify(matriculas, never()).delete(any(Matricula.class));
+            verifyNoInteractions(solicitacoes);
+        }
+
+        @Test
+        void deveInformarUsuarioAusenteNaExclusaoAutenticada() {
+            when(usuarios.findByEmail(RESPONSAVEL)).thenReturn(Optional.empty());
+
+            var erro = assertThrows(RecursoNaoEncontradoException.class,
+                    () -> service.excluir(MATRICULA_ID, RESPONSAVEL));
+
+            assertEquals("Usuário não encontrado.", erro.getMessage());
+            verifyNoInteractions(matriculas, departamentos, solicitacoes);
+        }
 
         @Test
         @DisplayName("Deve excluir a matrícula encontrada pelo ID")
@@ -368,6 +585,11 @@ class MatriculaServiceTests {
         when(departamentos.findById(DEPARTAMENTO_ID)).thenReturn(Optional.of(departamento));
     }
 
+    private void autenticarResponsavel() {
+        var responsavel = usuarioComIdEFuncao(RESPONSAVEL_ID, "Responsável de departamento");
+        when(usuarios.findByEmail(RESPONSAVEL)).thenReturn(Optional.of(responsavel));
+    }
+
     private static Matricula matriculaValida() {
         var matricula = new Matricula();
         matricula.setUsuario(usuario());
@@ -379,8 +601,18 @@ class MatriculaServiceTests {
     }
 
     private static Usuario usuario() {
+        return usuarioComIdEFuncao(USUARIO_ID, null);
+    }
+
+    private static Usuario usuarioComIdEFuncao(int id, String nomeFuncao) {
         var usuario = new Usuario();
-        usuario.setId(USUARIO_ID);
+        usuario.setId(id);
+        usuario.setAtivo(true);
+        if (nomeFuncao != null) {
+            var funcao = new FuncaoSistema();
+            funcao.setNome(nomeFuncao);
+            usuario.setFuncaoSistema(funcao);
+        }
         return usuario;
     }
 
@@ -395,6 +627,12 @@ class MatriculaServiceTests {
         departamento.setId(DEPARTAMENTO_ID);
         departamento.setAtivo(true);
         departamento.setQuantidadeVagas(VAGAS);
+        return departamento;
+    }
+
+    private static Departamento departamentoComResponsavel() {
+        var departamento = departamentoAtivo();
+        departamento.setResponsavelDepartamento(usuarioComIdEFuncao(RESPONSAVEL_ID, "Responsável de departamento"));
         return departamento;
     }
 }

@@ -11,6 +11,7 @@ public record DepartamentoPublicoResponse(
         String diaSemana,
         LocalTime horario,
         String professor,
-        ImagemResponse imagem
+        ImagemResponse imagem,
+        String escola
 ) {
 }

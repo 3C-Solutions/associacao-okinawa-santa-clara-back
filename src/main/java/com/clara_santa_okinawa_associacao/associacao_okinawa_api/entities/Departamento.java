@@ -45,6 +45,17 @@ public class Departamento {
     @Column(nullable = false)
     private Boolean ativo = true;
 
+    @Column(name = "exibir_site", nullable = false)
+    private Boolean exibirSite = false;
+
+    public Boolean getExibirSite() {
+        return exibirSite;
+    }
+
+    public void setExibirSite(Boolean exibirSite) {
+        this.exibirSite = exibirSite;
+    }
+
     public Integer getQuantidadeVagas() {
         return quantidadeVagas;
     }
