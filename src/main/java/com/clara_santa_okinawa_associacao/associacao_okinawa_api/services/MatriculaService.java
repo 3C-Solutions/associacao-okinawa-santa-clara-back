@@ -386,13 +386,9 @@ public class MatriculaService {
     }
 
     private boolean ehDiretoria(Usuario usuario) {
-
-        return usuario != null
-                && PerfilUsuario.de(
-                        usuario.getFuncaoSistema() == null
-                                ? null
-                                : usuario.getFuncaoSistema().getNome()
-                ).isDiretoria();
+        return PerfilUsuario.de(
+                usuario.getFuncaoSistema() == null ? null : usuario.getFuncaoSistema().getNome()
+        ).isDiretoria();
     }
 
 
