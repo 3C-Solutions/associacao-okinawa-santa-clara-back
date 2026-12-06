@@ -3,6 +3,7 @@ package com.clara_santa_okinawa_associacao.associacao_okinawa_api;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.dtos.financeiro.SolicitacaoReembolsoCreateRequest;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.dtos.financeiro.SolicitacaoReembolsoResponse;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Despesas;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.FuncaoSistema;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Lancamento;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Usuario;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.DespesasRepository;
@@ -23,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 @ExtendWith(MockitoExtension.class)
@@ -39,6 +41,52 @@ class SolicitacaoReembolsoServiceTests {
 
     @InjectMocks
     private SolicitacaoReembolsoService reembolsoService;
+
+    @Nested
+    @DisplayName("Listar solicitações de reembolso")
+    class ListarTeste {
+
+        @Test
+        @DisplayName("Deve informar o nome da função quando cadastrada e devolver função vazia quando ausente")
+        void deveListarSolicitantesComESemFuncao() {
+            Lancamento comFuncao = reembolso("Pendente");
+            FuncaoSistema funcao = new FuncaoSistema();
+            funcao.setNome("Diretoria");
+            comFuncao.getUsuario().setFuncaoSistema(funcao);
+            Lancamento semFuncao = reembolso("Aprovado");
+            semFuncao.setId(11);
+            semFuncao.getUsuario().setNome("Bruno");
+            Mockito.when(lancamentos.findAllByTipoLancamentoOrderByDataLancamentoDescIdDesc(Lancamento.TIPO_REEMBOLSO))
+                    .thenReturn(List.of(comFuncao, semFuncao));
+
+            List<SolicitacaoReembolsoResponse> respostas = reembolsoService.listar();
+
+            Assertions.assertEquals(2, respostas.size());
+            Assertions.assertEquals(12, respostas.get(0).id());
+            Assertions.assertEquals("Ana", respostas.get(0).solicitante());
+            Assertions.assertEquals("Diretoria", respostas.get(0).funcaoSolicitante());
+            Assertions.assertEquals(11, respostas.get(1).id());
+            Assertions.assertEquals("Bruno", respostas.get(1).solicitante());
+            Assertions.assertEquals("", respostas.get(1).funcaoSolicitante());
+        }
+
+        @Test
+        @DisplayName("Deve consultar os reembolsos pelo ID do usuário solicitado")
+        void deveListarReembolsosDoUsuarioSolicitado() {
+            Lancamento solicitacao = reembolso("Pendente");
+            Mockito.when(lancamentos.findAllByTipoLancamentoAndUsuario_IdOrderByDataLancamentoDescIdDesc(
+                            Lancamento.TIPO_REEMBOLSO, 7))
+                    .thenReturn(List.of(solicitacao));
+
+            List<SolicitacaoReembolsoResponse> respostas = reembolsoService.listarDoUsuario(7);
+
+            Assertions.assertEquals(List.of(new SolicitacaoReembolsoResponse(12, "Ana", "",
+                    "Compra de materiais", new BigDecimal("45.50"), "Pendente", LocalDate.of(2026, 11, 16))), respostas);
+            Mockito.verify(lancamentos).findAllByTipoLancamentoAndUsuario_IdOrderByDataLancamentoDescIdDesc(
+                    Lancamento.TIPO_REEMBOLSO, 7);
+            Mockito.verifyNoMoreInteractions(lancamentos);
+        }
+    }
 
     @Nested
     @DisplayName("Criar solicitação de reembolso")
