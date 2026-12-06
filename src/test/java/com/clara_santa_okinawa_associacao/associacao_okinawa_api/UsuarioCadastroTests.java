@@ -1,6 +1,7 @@
 package com.clara_santa_okinawa_associacao.associacao_okinawa_api;
 
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.dtos.usuario.UsuarioCreateRequest;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.dtos.usuario.UsuarioResponse;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Familia;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.FuncaoSistema;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Usuario;
@@ -11,102 +12,123 @@ import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.Fu
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.UsuarioRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.services.EmailService;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.services.UsuarioService;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
-
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class UsuarioCadastroTests {
-    @Mock private UsuarioRepository usuarios;
-    @Mock private FamiliaRepository familias;
-    @Mock private FuncaoSistemaRepository funcoes;
-    @Mock private PasswordEncoder encoder;
-    @Mock private EmailService emails;
+
+    @Mock
+    private UsuarioRepository usuarios;
+
+    @Mock
+    private FamiliaRepository familias;
+
+    @Mock
+    private FuncaoSistemaRepository funcoes;
+
+    @Mock
+    private PasswordEncoder encoder;
+
+    @Mock
+    private EmailService emails;
+
+    @InjectMocks
+    private UsuarioService usuarioService;
 
     @Test
-    void cadastraUsuarioAtivoComVinculosESenhaProvisoriaCodificada() {
-        var familia = new Familia();
+    @DisplayName("Deve cadastrar o usuário ativo com os vínculos e enviar a senha provisória")
+    void deveCadastrarUsuarioComVinculosEEnviarSenhaProvisoria() {
+        UsuarioCreateRequest pedido = dados("joao@example.com");
+        Familia familia = new Familia();
         familia.setId(2);
-        var funcao = new FuncaoSistema();
+        FuncaoSistema funcao = new FuncaoSistema();
         funcao.setId(3);
-        when(familias.findById(2)).thenReturn(Optional.of(familia));
-        when(funcoes.findById(3)).thenReturn(Optional.of(funcao));
-        when(encoder.encode(any(CharSequence.class))).thenReturn("hash-senha-provisoria");
-        when(usuarios.save(any(Usuario.class))).thenAnswer(invocacao -> {
+        List<String> senhasCodificadas = new ArrayList<>();
+
+        Mockito.when(familias.findById(2)).thenReturn(Optional.of(familia));
+        Mockito.when(funcoes.findById(3)).thenReturn(Optional.of(funcao));
+        Mockito.when(encoder.encode(Mockito.any(CharSequence.class))).thenAnswer(invocacao -> {
+            CharSequence senha = invocacao.getArgument(0);
+            Assertions.assertTrue(senha.toString().matches("[A-Z0-9]{6}"));
+            senhasCodificadas.add(senha.toString());
+            return "hash-senha-provisoria";
+        });
+        Mockito.when(usuarios.save(Mockito.any(Usuario.class))).thenAnswer(invocacao -> {
             Usuario usuario = invocacao.getArgument(0);
+            Assertions.assertTrue(usuario.isAtivo());
+            Assertions.assertTrue(usuario.isPrimeiroAcesso());
+            Assertions.assertTrue(usuario.getDataCriacao() != null);
+            Assertions.assertEquals("hash-senha-provisoria", usuario.getSenha());
             usuario.setId(42);
             return usuario;
         });
 
-        var resposta = servico().cadastrar(dados("joao@example.com"));
+        UsuarioResponse resposta = usuarioService.cadastrar(pedido);
 
-        var usuarioSalvo = ArgumentCaptor.forClass(Usuario.class);
-        verify(usuarios).save(usuarioSalvo.capture());
-        var usuario = usuarioSalvo.getValue();
-        assertTrue(usuario.isAtivo());
-        assertTrue(usuario.isPrimeiroAcesso());
-        assertNotNull(usuario.getDataCriacao());
-        assertEquals("hash-senha-provisoria", usuario.getSenha());
-        var senha = ArgumentCaptor.forClass(CharSequence.class);
-        verify(encoder).encode(senha.capture());
-        assertTrue(senha.getValue().toString().matches("[A-Z0-9]{6}"));
-        var mensagem = ArgumentCaptor.forClass(String.class);
-        verify(emails).enviarEmail(eq("joao@example.com"), eq("Senha provisória"), mensagem.capture());
-        assertTrue(mensagem.getValue().contains(senha.getValue()));
-        assertEquals(42, resposta.id());
-        assertEquals("João da Silva", resposta.nome());
-        assertEquals("joao@example.com", resposta.email());
-        assertEquals(2, resposta.familia().id());
-        assertEquals(3, resposta.funcaoSistema().id());
+        Assertions.assertEquals(42, resposta.id());
+        Assertions.assertEquals("João da Silva", resposta.nome());
+        Assertions.assertEquals("joao@example.com", resposta.email());
+        Assertions.assertEquals(2, resposta.familia().id());
+        Assertions.assertEquals(3, resposta.funcaoSistema().id());
+        Assertions.assertEquals(1, senhasCodificadas.size());
+        Mockito.verify(emails).enviarEmail(Mockito.eq("joao@example.com"), Mockito.eq("Senha provisória"),
+                Mockito.contains(senhasCodificadas.getFirst()));
     }
 
     @Test
-    void rejeitaEmailJaCadastradoConsultandoEmailNormalizado() {
-        when(usuarios.existsByEmail("joao@example.com")).thenReturn(true);
+    @DisplayName("Deve rejeitar e-mail já cadastrado após normalizá-lo")
+    void deveRejeitarEmailJaCadastrado() {
+        UsuarioCreateRequest pedido = dados(" Joao@Example.com ");
+        Mockito.when(usuarios.existsByEmail("joao@example.com")).thenReturn(true);
 
-        assertThrows(AlreadyExistsByEmailException.class,
-                () -> servico().cadastrar(dados(" Joao@Example.com ")));
+        Assertions.assertThrows(AlreadyExistsByEmailException.class, () -> usuarioService.cadastrar(pedido));
 
-        verify(usuarios, never()).save(any());
-        verifyNoInteractions(familias, funcoes, encoder, emails);
+        Mockito.verify(usuarios, Mockito.never()).save(Mockito.any());
+        Mockito.verify(familias, Mockito.never()).findById(Mockito.any());
+        Mockito.verify(funcoes, Mockito.never()).findById(Mockito.any());
+        Mockito.verify(encoder, Mockito.never()).encode(Mockito.any());
+        Mockito.verify(emails, Mockito.never()).enviarEmail(Mockito.any(), Mockito.any(), Mockito.any());
     }
 
     @Test
-    void rejeitaFamiliaInexistenteSemSalvarOuEnviarEmail() {
-        when(familias.findById(2)).thenReturn(Optional.empty());
+    @DisplayName("Deve rejeitar família inexistente sem salvar nem enviar e-mail")
+    void deveRejeitarFamiliaInexistente() {
+        UsuarioCreateRequest pedido = dados("joao@example.com");
+        Mockito.when(familias.findById(2)).thenReturn(Optional.empty());
 
-        assertThrows(NotExistsByIdException.class,
-                () -> servico().cadastrar(dados("joao@example.com")));
+        Assertions.assertThrows(NotExistsByIdException.class, () -> usuarioService.cadastrar(pedido));
 
-        verify(usuarios, never()).save(any());
-        verifyNoInteractions(funcoes, encoder, emails);
+        Mockito.verify(usuarios, Mockito.never()).save(Mockito.any());
+        Mockito.verify(funcoes, Mockito.never()).findById(Mockito.any());
+        Mockito.verify(encoder, Mockito.never()).encode(Mockito.any());
+        Mockito.verify(emails, Mockito.never()).enviarEmail(Mockito.any(), Mockito.any(), Mockito.any());
     }
 
     @Test
-    void rejeitaFuncaoInexistenteSemSalvarOuEnviarEmail() {
-        when(familias.findById(2)).thenReturn(Optional.of(new Familia()));
-        when(funcoes.findById(3)).thenReturn(Optional.empty());
+    @DisplayName("Deve rejeitar função inexistente sem salvar nem enviar e-mail")
+    void deveRejeitarFuncaoInexistente() {
+        UsuarioCreateRequest pedido = dados("joao@example.com");
+        Mockito.when(familias.findById(2)).thenReturn(Optional.of(new Familia()));
+        Mockito.when(funcoes.findById(3)).thenReturn(Optional.empty());
 
-        assertThrows(NotExistsByIdException.class,
-                () -> servico().cadastrar(dados("joao@example.com")));
+        Assertions.assertThrows(NotExistsByIdException.class, () -> usuarioService.cadastrar(pedido));
 
-        verify(usuarios, never()).save(any());
-        verifyNoInteractions(encoder, emails);
-    }
-
-    private UsuarioService servico() {
-        return new UsuarioService(usuarios, familias, funcoes, encoder, emails);
+        Mockito.verify(usuarios, Mockito.never()).save(Mockito.any());
+        Mockito.verify(encoder, Mockito.never()).encode(Mockito.any());
+        Mockito.verify(emails, Mockito.never()).enviarEmail(Mockito.any(), Mockito.any(), Mockito.any());
     }
 
     private UsuarioCreateRequest dados(String email) {
