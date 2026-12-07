@@ -17,8 +17,12 @@ import java.util.Map;
 
 @Service
 public class GoogleCalendarService {
+    private static final String URL_CALENDAR =
+            "https://www.googleapis.com/calendar/v3/calendars/";
+    private static final String URL_TOKEN =
+            "https://oauth2.googleapis.com/token";
     private static final ZoneId FUSO = ZoneId.of("America/Sao_Paulo");
-    private final RestClient cliente = RestClient.create();
+    private final RestClient cliente;
     private final boolean enabled;
     private final String calendarId;
     private final String clientId;
@@ -30,12 +34,14 @@ public class GoogleCalendarService {
             @Value("${app.google-calendar.calendar-id:}") String calendarId,
             @Value("${app.google-calendar.client-id:}") String clientId,
             @Value("${app.google-calendar.client-secret:}") String clientSecret,
-            @Value("${app.google-calendar.refresh-token:}") String refreshToken) {
+            @Value("${app.google-calendar.refresh-token:}") String refreshToken,
+            RestClient.Builder clienteBuilder) {
+        this.cliente = clienteBuilder.build();
         this.enabled = enabled;
-        this.calendarId = calendarId;
-        this.clientId = clientId;
-        this.clientSecret = clientSecret;
-        this.refreshToken = refreshToken;
+        this.calendarId = calendarId == null ? "" : calendarId.trim();
+        this.clientId = clientId == null ? "" : clientId.trim();
+        this.clientSecret = clientSecret == null ? "" : clientSecret.trim();
+        this.refreshToken = refreshToken == null ? "" : refreshToken.trim();
     }
 
     public boolean habilitado() { return enabled; }
@@ -48,8 +54,12 @@ public class GoogleCalendarService {
         String accessToken = accessToken();
         String googleId = evento.getGoogleEventId() == null
                 ? String.format("a0sc%08x", evento.getId()) : evento.getGoogleEventId();
-        URI calendario = URI.create("https://www.googleapis.com/calendar/v3/calendars/"
-                + URLEncoder.encode(calendarId, StandardCharsets.UTF_8) + "/events");
+        String calendarIdEvento = evento.getGoogleCalendarId() == null
+                || evento.getGoogleCalendarId().isBlank()
+                ? calendarId
+                : evento.getGoogleCalendarId();
+        URI calendario = URI.create(URL_CALENDAR
+                + URLEncoder.encode(calendarIdEvento, StandardCharsets.UTF_8) + "/events");
         URI recurso = URI.create(calendario + "/" + googleId);
         if ("EXCLUIR".equals(evento.getOperacaoSincronizacao())) {
             try {
@@ -81,7 +91,7 @@ public class GoogleCalendarService {
                         .contentType(MediaType.APPLICATION_JSON).body(corpo).retrieve().toBodilessEntity();
             }
         }
-        evento.setGoogleCalendarId(calendarId);
+        evento.setGoogleCalendarId(calendarIdEvento);
         evento.setGoogleEventId(googleId);
         evento.setOperacaoSincronizacao(null);
     }
@@ -105,10 +115,11 @@ public class GoogleCalendarService {
         formulario.add("client_secret", clientSecret);
         formulario.add("refresh_token", refreshToken);
         formulario.add("grant_type", "refresh_token");
-        Map<String, Object> retorno = cliente.post().uri("https://oauth2.googleapis.com/token")
+        Map<String, Object> retorno = cliente.post().uri(URL_TOKEN)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .body(formulario).retrieve().body(Map.class);
-        if (retorno == null || !(retorno.get("access_token") instanceof String token)) {
+        if (retorno == null || !(retorno.get("access_token") instanceof String token)
+                || token.isBlank()) {
             throw new IllegalStateException("Não foi possível autenticar no Google Calendar");
         }
         return token;
