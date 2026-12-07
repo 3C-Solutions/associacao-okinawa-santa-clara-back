@@ -1,6 +1,7 @@
 package com.clara_santa_okinawa_associacao.associacao_okinawa_api.services;
 
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Evento;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -29,12 +30,22 @@ public class GoogleCalendarService {
     private final String clientSecret;
     private final String refreshToken;
 
+    @Autowired
     public GoogleCalendarService(
             @Value("${app.google-calendar.enabled:false}") boolean enabled,
             @Value("${app.google-calendar.calendar-id:}") String calendarId,
             @Value("${app.google-calendar.client-id:}") String clientId,
             @Value("${app.google-calendar.client-secret:}") String clientSecret,
-            @Value("${app.google-calendar.refresh-token:}") String refreshToken,
+            @Value("${app.google-calendar.refresh-token:}") String refreshToken) {
+        this(enabled, calendarId, clientId, clientSecret, refreshToken, RestClient.builder());
+    }
+
+    GoogleCalendarService(
+            boolean enabled,
+            String calendarId,
+            String clientId,
+            String clientSecret,
+            String refreshToken,
             RestClient.Builder clienteBuilder) {
         this.cliente = clienteBuilder.build();
         this.enabled = enabled;
