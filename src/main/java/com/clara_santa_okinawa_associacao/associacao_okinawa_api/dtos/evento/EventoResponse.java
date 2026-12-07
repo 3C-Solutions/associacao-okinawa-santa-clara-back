@@ -11,5 +11,6 @@ public record EventoResponse(
         EspacoEvento codigoEspaco, String local,
         String reservadoPara, String status, String origemCadastro,
         Integer fkUsuario, Integer fkFamilia, Integer fkDepartamento,
-        String motivoRecusa, String statusSincronizacao
+        String motivoRecusa, String statusSincronizacao,
+        String tipoReservante
 ) {}

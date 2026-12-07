@@ -29,6 +29,7 @@ public final class EventoMapper {
                 evento.getHoraInicio(), evento.getHoraFim(), evento.getCodigoEspaco(),
                 evento.getLocal(), reservadoPara, evento.getStatus(), evento.getOrigemCadastro(),
                 evento.getFkUsuario(), evento.getFkFamilia(), evento.getFkDepartamento(),
-                evento.getMotivoRecusa(), evento.getStatusSincronizacao());
+                evento.getMotivoRecusa(), evento.getStatusSincronizacao(),
+                evento.getTipoReservante());
     }
 }

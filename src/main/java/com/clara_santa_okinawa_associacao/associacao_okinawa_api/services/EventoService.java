@@ -108,7 +108,7 @@ public class EventoService {
                 .map(evento ->
                         EventoMapper.toResumo(
                                 evento,
-                                reservadoPara(evento)
+                                reservadoParaPublico(evento)
                         )
                 )
                 .toList();
@@ -647,6 +647,20 @@ public class EventoService {
         }
 
         return "Associação";
+    }
+
+    private String reservadoParaPublico(Evento evento) {
+        String tipo = evento.getTipoReservante();
+        if (tipo == null) {
+            return "Associação";
+        }
+
+        return switch (tipo) {
+            case "DIRETORIA" -> "Diretoria";
+            case "FAMILIA" -> "Família";
+            case "DEPARTAMENTO" -> "Departamento";
+            default -> "Associação";
+        };
     }
 
     private void validarPeriodo(EventoRequest request) {

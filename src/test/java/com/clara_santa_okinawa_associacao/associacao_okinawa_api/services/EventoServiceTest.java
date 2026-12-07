@@ -464,6 +464,32 @@ class EventoServiceTest {
         }
 
         @Test
+        @DisplayName("Deve ocultar o nome da família no calendário compartilhado")
+        void deveOcultarNomeDaFamiliaNoCalendario() {
+            // Arrange
+            Usuario dependente = new Usuario();
+            dependente.setId(10);
+            Evento reservadoParaFamilia = ocupado(EspacoEvento.SALAO, "14:00", "18:00");
+            reservadoParaFamilia.setTipoReservante("FAMILIA");
+            reservadoParaFamilia.setFkFamilia(3);
+            Mockito.when(permissaoAgendaService.usuario(10)).thenReturn(dependente);
+            Mockito.when(eventoRepository.buscarPorPeriodo(any(), any()))
+                    .thenReturn(List.of(reservadoParaFamilia));
+
+            // Act
+            List<EventoResumoResponse> resposta = eventoService.calendario(
+                    10,
+                    LocalDate.of(2026, 12, 1),
+                    LocalDate.of(2026, 12, 31)
+            );
+
+            // Assert
+            Assertions.assertEquals("Família", resposta.getFirst().reservadoPara());
+            Assertions.assertFalse(resposta.getFirst().toString().contains("Tanaka"));
+            Mockito.verifyNoInteractions(familiaRepository);
+        }
+
+        @Test
         @DisplayName("Deve impedir que solicitante consulte os detalhes de pedido de terceiro")
         void deveRestringirDetalheAoAutor() {
             // Arrange

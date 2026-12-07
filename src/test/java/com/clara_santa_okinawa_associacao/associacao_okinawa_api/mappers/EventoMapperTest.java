@@ -28,6 +28,7 @@ class EventoMapperTest {
         evento.setHoraFim(LocalTime.of(18, 0));
         evento.setCodigoEspaco(EspacoEvento.SALAO);
         evento.setStatus("APROVADO");
+        evento.setTipoReservante("DEPARTAMENTO");
         return evento;
     }
 
@@ -107,6 +108,7 @@ class EventoMapperTest {
             Assertions.assertEquals("Reunião privada", resposta.titulo());
             Assertions.assertEquals("Dados da Diretoria", resposta.descricao());
             Assertions.assertEquals(EspacoEvento.SALAO, resposta.codigoEspaco());
+            Assertions.assertEquals("DEPARTAMENTO", resposta.tipoReservante());
         }
     }
 }
