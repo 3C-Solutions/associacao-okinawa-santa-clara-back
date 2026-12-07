@@ -25,6 +25,12 @@ public class Evento {
     @Column(name = "dt_fim")
     private LocalDate dtFim;
 
+    @Column(name = "data_inicio")
+    private LocalDate dataInicio;
+
+    @Column(name = "data_fim")
+    private LocalDate dataFim;
+
     @Column(name = "local")
     private String local;
 
@@ -106,6 +112,12 @@ public class Evento {
 
     public LocalDate getDtFim() { return dtFim; }
     public void setDtFim(LocalDate dtFim) { this.dtFim = dtFim; }
+
+    public LocalDate getDataInicio() { return dataInicio; }
+    public void setDataInicio(LocalDate dataInicio) { this.dataInicio = dataInicio; }
+
+    public LocalDate getDataFim() { return dataFim; }
+    public void setDataFim(LocalDate dataFim) { this.dataFim = dataFim; }
 
     public String getLocal() { return local; }
     public void setLocal(String local) { this.local = local; }

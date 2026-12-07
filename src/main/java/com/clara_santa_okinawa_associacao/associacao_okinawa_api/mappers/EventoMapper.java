@@ -11,6 +11,8 @@ public final class EventoMapper {
         evento.setDescricao(request.descricao() == null ? null : request.descricao().trim());
         evento.setDtInicio(request.dtInicio());
         evento.setDtFim(request.dtFim());
+        evento.setDataInicio(request.dtInicio());
+        evento.setDataFim(request.dtFim());
         evento.setDiaInteiro(request.diaInteiro());
         evento.setHoraInicio(Boolean.TRUE.equals(request.diaInteiro()) ? null : request.horaInicio());
         evento.setHoraFim(Boolean.TRUE.equals(request.diaInteiro()) ? null : request.horaFim());

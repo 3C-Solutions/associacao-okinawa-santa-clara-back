@@ -54,6 +54,8 @@ class EventoMapperTest {
             Assertions.assertEquals("Ensaio de dança", destino.getDescricao());
             Assertions.assertEquals(EspacoEvento.PALCO, destino.getCodigoEspaco());
             Assertions.assertEquals("Palco", destino.getLocal());
+            Assertions.assertEquals(request.dtInicio(), destino.getDataInicio());
+            Assertions.assertEquals(request.dtFim(), destino.getDataFim());
         }
 
         @Test
