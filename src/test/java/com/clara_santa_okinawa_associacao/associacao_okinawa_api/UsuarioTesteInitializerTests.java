@@ -7,136 +7,166 @@ import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Famili
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.FuncaoSistema;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.FuncionalidadeSistema;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Usuario;
-import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.FuncaoSistemaRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.EnderecoRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.FamiliaRepository;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.FuncaoSistemaRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.FuncionalidadeSistemaRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.UsuarioRepository;
 import jakarta.validation.Validator;
-import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
-import java.time.LocalDate;
-
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class UsuarioTesteInitializerTests {
 
     @Mock
     private UsuarioRepository usuarios;
+
     @Mock
     private FuncaoSistemaRepository funcoes;
+
     @Mock
     private FuncionalidadeSistemaRepository funcionalidades;
+
     @Mock
     private FamiliaRepository familias;
+
     @Mock
     private EnderecoRepository enderecos;
+
     @Mock
     private PasswordEncoder encoder;
+
     @Mock
     private Validator validator;
 
-    @BeforeEach
-    void prepararValidacao() {
-        when(validator.validate(any(LoginRequest.class))).thenReturn(Set.of());
-    }
-
-    private UsuarioTesteInitializer initializer(String senha) {
-        return new UsuarioTesteInitializer(usuarios, funcoes, funcionalidades, familias, enderecos, encoder, validator,
-                " Swagger@Example.com ", senha);
-    }
-
     @Test
-    void criaUsuarioAtivoComSenhaCodificadaEPermissao() {
-        when(funcionalidades.findByCodigo("TELA_USUARIOS")).thenReturn(Optional.empty());
-        when(funcionalidades.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(funcoes.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(encoder.encode("SenhaLocal123!")).thenReturn("hash-bcrypt");
-        when(enderecos.save(any())).thenAnswer(invocation -> {
-            Endereco endereco = invocation.getArgument(0);
+    @DisplayName("Deve criar a conta ativa com senha codificada, família e permissões")
+    void deveCriarContaAtivaComSenhaCodificadaFamiliaEPermissoes() {
+        UsuarioTesteInitializer inicializador = inicializador("SenhaLocal123!");
+        Mockito.when(validator.validate(Mockito.any(LoginRequest.class))).thenReturn(Set.of());
+        Mockito.when(funcionalidades.save(Mockito.any(FuncionalidadeSistema.class)))
+                .thenAnswer(invocacao -> invocacao.getArgument(0));
+        Mockito.when(funcoes.save(Mockito.any(FuncaoSistema.class)))
+                .thenAnswer(invocacao -> invocacao.getArgument(0));
+        Mockito.when(encoder.encode("SenhaLocal123!")).thenReturn("hash-bcrypt");
+        Mockito.when(enderecos.save(Mockito.any(Endereco.class))).thenAnswer(invocacao -> {
+            Endereco endereco = invocacao.getArgument(0);
+            Assertions.assertTrue(endereco.getRua() != null);
+            Assertions.assertTrue(endereco.getBairro() != null);
+            Assertions.assertTrue(endereco.getCidade() != null);
+            Assertions.assertTrue(endereco.getNumero() != null);
+            Assertions.assertTrue(endereco.getUf() != null);
+            Assertions.assertTrue(endereco.getCep() != null);
+            Assertions.assertTrue(endereco.getComplemento() != null);
             endereco.setId(10);
             return endereco;
         });
-        when(familias.save(any())).thenAnswer(invocation -> {
-            Familia familia = invocation.getArgument(0);
-            assertNotNull(familia.getNome());
-            assertNotNull(familia.getEndereco().getId());
+        Mockito.when(familias.save(Mockito.any(Familia.class))).thenAnswer(invocacao -> {
+            Familia familia = invocacao.getArgument(0);
+            Assertions.assertTrue(familia.getNome() != null);
+            Assertions.assertEquals(10, familia.getEndereco().getId());
             familia.setId(20);
             return familia;
         });
+        Mockito.when(usuarios.save(Mockito.any(Usuario.class))).thenAnswer(invocacao -> {
+            Usuario usuario = invocacao.getArgument(0);
+            Assertions.assertEquals("swagger@example.com", usuario.getEmail());
+            Assertions.assertEquals("hash-bcrypt", usuario.getSenha());
+            Assertions.assertTrue(usuario.isAtivo());
+            Assertions.assertTrue(usuario.isPrimeiroAcesso());
+            Assertions.assertTrue(usuario.getDataCriacao() != null);
+            Assertions.assertTrue(usuario.getTelefone() != null && !usuario.getTelefone().isBlank());
+            Assertions.assertTrue(usuario.getDataNascimento() != null
+                    && usuario.getDataNascimento().isBefore(LocalDate.now()));
+            Assertions.assertEquals(20, usuario.getFamilia().getId());
 
-        initializer("SenhaLocal123!").run();
+            Set<String> permissoes = new HashSet<>();
+            for (FuncionalidadeSistema funcionalidade : usuario.getFuncaoSistema().getFuncionalidades()) {
+                permissoes.add(funcionalidade.getCodigo());
+            }
+            Assertions.assertEquals(Set.of("TELA_USUARIOS", "TELA_FUNCOES_SISTEMA"), permissoes);
+            return usuario;
+        });
 
-        ArgumentCaptor<Usuario> conta = ArgumentCaptor.forClass(Usuario.class);
-        verify(usuarios).save(conta.capture());
-        Usuario usuario = conta.getValue();
-        assertEquals("swagger@example.com", usuario.getEmail());
-        assertEquals("hash-bcrypt", usuario.getSenha());
-        assertTrue(usuario.isAtivo());
-        assertTrue(usuario.isPrimeiroAcesso());
-        assertNotNull(usuario.getDataCriacao());
-        assertNotNull(usuario.getTelefone());
-        assertFalse(usuario.getTelefone().isBlank());
-        assertNotNull(usuario.getDataNascimento());
-        assertTrue(usuario.getDataNascimento().isBefore(LocalDate.now()));
-        assertNotNull(usuario.getFamilia());
-        assertEquals(20, usuario.getFamilia().getId());
-        ArgumentCaptor<Endereco> endereco = ArgumentCaptor.forClass(Endereco.class);
-        verify(enderecos).save(endereco.capture());
-        assertNotNull(endereco.getValue().getRua());
-        assertNotNull(endereco.getValue().getBairro());
-        assertNotNull(endereco.getValue().getCidade());
-        assertNotNull(endereco.getValue().getNumero());
-        assertNotNull(endereco.getValue().getUf());
-        assertNotNull(endereco.getValue().getCep());
-        assertNotNull(endereco.getValue().getComplemento());
-        var ordem = inOrder(enderecos, familias, usuarios);
-        ordem.verify(enderecos).save(any());
-        ordem.verify(familias).save(any());
-        ordem.verify(usuarios).save(any());
-        assertEquals(Set.of("TELA_USUARIOS", "TELA_FUNCOES_SISTEMA"), usuario.getFuncaoSistema().getFuncionalidades()
-                .stream().map(FuncionalidadeSistema::getCodigo).collect(java.util.stream.Collectors.toSet()));
+        inicializador.run();
+
+        Mockito.verify(usuarios).save(Mockito.any(Usuario.class));
     }
 
     @Test
-    void preservaContaExistenteSemAlterarSenhaOuPermissoes() {
-        when(usuarios.existsByEmail("swagger@example.com")).thenReturn(true);
-        initializer("SenhaLocal123!").run();
-        verify(usuarios, never()).save(any());
-        verifyNoInteractions(funcoes, funcionalidades, familias, enderecos, encoder);
+    @DisplayName("Deve preservar uma conta já cadastrada")
+    void devePreservarContaJaCadastrada() {
+        UsuarioTesteInitializer inicializador = inicializador("SenhaLocal123!");
+        Mockito.when(validator.validate(Mockito.any(LoginRequest.class))).thenReturn(Set.of());
+        Mockito.when(usuarios.existsByEmail("swagger@example.com")).thenReturn(true);
+
+        inicializador.run();
+
+        Mockito.verify(usuarios, Mockito.never()).save(Mockito.any());
+        Mockito.verify(funcoes, Mockito.never()).save(Mockito.any());
+        Mockito.verify(funcionalidades, Mockito.never()).findByCodigo(Mockito.any());
+        Mockito.verify(funcionalidades, Mockito.never()).save(Mockito.any());
+        Mockito.verify(familias, Mockito.never()).save(Mockito.any());
+        Mockito.verify(enderecos, Mockito.never()).save(Mockito.any());
+        Mockito.verify(encoder, Mockito.never()).encode(Mockito.any());
     }
 
     @Test
-    void reutilizaPermissaoExistente() {
-        FuncionalidadeSistema permissao = new FuncionalidadeSistema();
-        permissao.setCodigo("TELA_USUARIOS");
-        FuncionalidadeSistema gerenciarFuncoes = new FuncionalidadeSistema();
-        gerenciarFuncoes.setCodigo("TELA_FUNCOES_SISTEMA");
-        when(funcionalidades.findByCodigo("TELA_USUARIOS")).thenReturn(Optional.of(permissao));
-        when(funcionalidades.findByCodigo("TELA_FUNCOES_SISTEMA")).thenReturn(Optional.of(gerenciarFuncoes));
-        when(funcoes.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        initializer("SenhaLocal123!").run();
-        verify(funcionalidades, never()).save(any());
-        ArgumentCaptor<FuncaoSistema> funcao = ArgumentCaptor.forClass(FuncaoSistema.class);
-        verify(funcoes).save(funcao.capture());
-        assertTrue(funcao.getValue().getFuncionalidades().contains(permissao));
-        assertTrue(funcao.getValue().getFuncionalidades().contains(gerenciarFuncoes));
+    @DisplayName("Deve reutilizar as permissões já cadastradas")
+    void deveReutilizarPermissoesJaCadastradas() {
+        UsuarioTesteInitializer inicializador = inicializador("SenhaLocal123!");
+        FuncionalidadeSistema usuariosExistente = new FuncionalidadeSistema();
+        usuariosExistente.setCodigo("TELA_USUARIOS");
+        FuncionalidadeSistema funcoesExistente = new FuncionalidadeSistema();
+        funcoesExistente.setCodigo("TELA_FUNCOES_SISTEMA");
+        Mockito.when(validator.validate(Mockito.any(LoginRequest.class))).thenReturn(Set.of());
+        Mockito.when(funcionalidades.findByCodigo("TELA_USUARIOS")).thenReturn(Optional.of(usuariosExistente));
+        Mockito.when(funcionalidades.findByCodigo("TELA_FUNCOES_SISTEMA")).thenReturn(Optional.of(funcoesExistente));
+        Mockito.when(funcoes.save(Mockito.any(FuncaoSistema.class))).thenAnswer(invocacao -> {
+            FuncaoSistema funcao = invocacao.getArgument(0);
+            Assertions.assertTrue(funcao.getFuncionalidades().contains(usuariosExistente));
+            Assertions.assertTrue(funcao.getFuncionalidades().contains(funcoesExistente));
+            return funcao;
+        });
+
+        inicializador.run();
+
+        Mockito.verify(funcionalidades, Mockito.never()).save(Mockito.any());
+        Mockito.verify(funcoes).save(Mockito.any(FuncaoSistema.class));
     }
 
     @Test
-    void rejeitaSenhaCurtaAntesDeAlterarBanco() {
-        assertThrows(IllegalStateException.class, () -> initializer("curta").run());
-        verifyNoInteractions(usuarios, funcoes, funcionalidades, familias, enderecos, encoder);
+    @DisplayName("Deve rejeitar senha curta antes de consultar ou gravar a conta")
+    void deveRejeitarSenhaCurtaAntesDeConsultarOuGravarConta() {
+        UsuarioTesteInitializer inicializador = inicializador("curta");
+        Mockito.when(validator.validate(Mockito.any(LoginRequest.class))).thenReturn(Set.of());
+
+        Assertions.assertThrows(IllegalStateException.class, () -> inicializador.run());
+
+        Mockito.verify(usuarios, Mockito.never()).existsByEmail(Mockito.any());
+        Mockito.verify(usuarios, Mockito.never()).save(Mockito.any());
+        Mockito.verify(funcoes, Mockito.never()).save(Mockito.any());
+        Mockito.verify(funcionalidades, Mockito.never()).findByCodigo(Mockito.any());
+        Mockito.verify(funcionalidades, Mockito.never()).save(Mockito.any());
+        Mockito.verify(familias, Mockito.never()).save(Mockito.any());
+        Mockito.verify(enderecos, Mockito.never()).save(Mockito.any());
+        Mockito.verify(encoder, Mockito.never()).encode(Mockito.any());
+    }
+
+    private UsuarioTesteInitializer inicializador(String senha) {
+        return new UsuarioTesteInitializer(usuarios, funcoes, funcionalidades, familias, enderecos, encoder, validator,
+                " Swagger@Example.com ", senha);
     }
 }

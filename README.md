@@ -1,5 +1,44 @@
 # API Associação Okinawa
 
+## Imagens dos departamentos
+
+Antes de iniciar a versão que armazena imagens no PostgreSQL, aplique
+`database/migrations/20261120_imagem_conteudo.sql` no banco com a tabela
+`imagem` existente. Combine a troca com a equipe, pois versões antigas da
+API ainda gravam na pasta local `uploads`.
+
+Para recuperar uma imagem existente, importe os bytes do arquivo identificado
+por `imagem.nome_arquivo` em `imagem_conteudo`, usando o mesmo ID. Preserve
+conteúdos já gravados no banco. Quando o arquivo original estiver indisponível,
+reenvie a imagem pela edição do departamento. Os IDs e as URLs permanecem iguais.
+
+## Notícias
+
+O Hibernate prepara as tabelas no ambiente local com `ddl-auto: update`.
+Cadastre `GERENCIAR_NOTICIAS` no catálogo de funcionalidades e atribua o código
+às funções responsáveis pela gestão. O público de uma notícia é `TODOS` ou o
+nome de uma função cadastrada, conforme `GET /noticias/publicos`.
+
+```sql
+INSERT INTO public.funcionalidade_sistema (codigo, nome, descricao)
+SELECT 'GERENCIAR_NOTICIAS', 'Gerenciar notícias', 'Cadastrar, editar, publicar e excluir notícias'
+WHERE NOT EXISTS (
+    SELECT 1 FROM public.funcionalidade_sistema WHERE codigo = 'GERENCIAR_NOTICIAS'
+);
+```
+
+- `POST /noticias` e `PUT /noticias/{id}` usam multipart com a parte JSON
+  `dados` (`titulo`, `classificacao`, `conteudo`, `status` e `publico`) e
+  a parte opcional `imagem` (JPEG, PNG ou WebP de até 1 MiB).
+- Na edição, omitir `imagem` preserva a capa. Um novo arquivo a substitui.
+  Envie `removerImagem: true` na parte `dados` para desvincular a capa.
+- A lista aceita `pagina` (base zero), `tamanho`, `busca` e `status`.
+  O detalhe e a rota `GET /noticias/{id}/imagem` exigem autenticação e
+  aplicam a mesma regra de visibilidade da lista.
+- `PATCH /noticias/{id}/status` recebe `RASCUNHO` ou `PUBLICADO` no
+  campo JSON `status`. A gestão exige `GERENCIAR_NOTICIAS` e as alterações
+  por ID respeitam o público da notícia.
+
 ## Seleção de famílias no financeiro
 
 As consultas `GET /familias` e `GET /familias/{id}` seguem o contrato do
@@ -27,10 +66,6 @@ A segunda cria `entradas_financeiras` sem alterar os pagamentos existentes.
 O corpo de criação/edição recebe `data`, `descricao`, `categoria`, `valor`,
 `status` (`Pendente` ou `Recebido`) e `fkFamilia` opcional. O responsável é
 extraído do token e preservado na edição. Somente `Recebido` soma aos saldos.
-
-Para testar o ciclo completo contra um banco preparado, importe o `.env`, defina
-`FINANCE_INTEGRATION=true` e execute o teste `EntradasFinanceirasIntegrationTests`.
-Os testes são transacionais e fazem rollback, sem deixar lançamentos de teste.
 
 ## Autenticação e JWT
 
@@ -166,15 +201,17 @@ de reiniciar. A conta continua salva no banco.
 O cadastro normal de usuários gera uma senha aleatória e atualmente não implementa
 sua entrega nem recuperação. Para o primeiro acesso local, utilize a carga inicial.
 
-## Verificar a autenticação sem banco
+## Executar os testes sem banco
+
+Com o JDK 21, execute a suíte e gere o relatório JaCoCo:
 
 ```powershell
-.\mvnw.cmd "-Dtest=AutenticacaoSwaggerTests,UsuarioTesteInitializerTests" test
+.\mvnw.cmd clean verify
 ```
 
-Os testes de autenticação usam a configuração real de segurança e JWT, com
-repositórios simulados. O teste original `contextLoads` precisa das variáveis de
-ambiente e do PostgreSQL para iniciar o contexto completo.
+A suíte roda sem PostgreSQL e sem flags de integração. O relatório fica em
+`target/site/jacoco/index.html`. A fase `verify` exige pelo menos 70% de
+cobertura global de ramificações.
 
 ## Cadastro de funções do sistema
 
@@ -331,13 +368,12 @@ A funcionalidade de código exato `TELA_FAMILIAS` deve existir no catálogo e se
 às funções autorizadas. Esta entrega não insere nem concede permissões no banco.
 Não há endpoints de edição ou exclusão de famílias nesta etapa.
 
-Verificação sem banco externo: `FamiliaServiceTests` cobre consulta, compatibilidade do
-cadastro anterior e commit/rollback por proxy transacional com persistência simulada.
-`AutenticacaoSwaggerTests` cobre os contratos HTTP, validações e permissões.
-Esses testes não substituem uma validação de persistência no PostgreSQL do ambiente.
+`FamiliaServiceTests` cobre a consulta e a compatibilidade do cadastro anterior.
+`FamiliaServiceTransacaoTests` verifica commit e rollback por proxy transacional
+com persistência simulada.
 
 ```powershell
-.\mvnw.cmd "-Dtest=AutenticacaoSwaggerTests,UsuarioTesteInitializerTests" test
+.\mvnw.cmd "-Dtest=FamiliaServiceTests,FamiliaServiceTransacaoTests" test
 ```
 
 ## Dashboard financeiro
@@ -356,11 +392,35 @@ Nenhum dado financeiro de demonstração é criado por esses endpoints.
 Testes sem PostgreSQL ou envio de e-mail (JDK 21):
 
 ```powershell
-.\mvnw.cmd '-Dtest=FinanceiroTests,AutenticacaoSwaggerTests,UsuarioTesteInitializerTests' test
+.\mvnw.cmd '-Dtest=FinanceiroDashboardTest,DespesasServiceTests,DespesasCreateRequestTest,AuthServiceTests,UsuarioTesteInitializerTests' test
 ```
 
-O teste genérico `contextLoads` continua dependendo da configuração real de banco,
-JWT e e-mail. Os testes financeiros e de autenticação usam repositórios simulados.
+Os testes financeiros e de autenticação usam dependências simuladas.
+
+## Solicitações de reembolso
+
+Execute `database/migrations/20261127_reembolso_lancamento.sql` antes de usar este
+fluxo em ambientes que não aplicam o `ddl-auto: update`. Cada pedido é salvo na
+tabela existente `lancamento`, com `tipo_lancamento = 'REEMBOLSO'`; motivo,
+valor, status, data e solicitante usam as colunas existentes. O solicitante é
+obtido do JWT. `GET /reembolsos/meus` lista somente os pedidos da conta autenticada.
+
+O Financeiro, com `TELA_FINANCEIRO`, consulta `GET /reembolsos`, aprova com
+`PATCH /reembolsos/{id}/aprovar` ou recusa com `PATCH /reembolsos/{id}/recusar`.
+A aprovação cria uma despesa vinculada ao ID do lançamento com status `Pendente`,
+visível nos lançamentos financeiros. Ao confirmar essa despesa, o lançamento do
+reembolso passa a `Pago`; a recusa não cria despesa. Uma solicitação só pode ser
+analisada uma vez. O esquema atual não armazena comprovante nem motivo de recusa.
+
+Se a tabela legada `solicitacao_reembolso` já existir e contiver registros, a
+migração interrompe a execução para evitar perder esses pedidos; eles precisam
+ser tratados antes da troca. A tabela legada não é removida.
+
+Testes sem PostgreSQL:
+
+```powershell
+.\mvnw.cmd '-Dtest=SolicitacaoReembolsoServiceTests,DespesasServiceTests' test
+```
 
 ## Configurações da própria conta
 
@@ -405,8 +465,6 @@ Após trocar a senha, o front encerra a sessão do navegador atual e solicita no
 Os JWTs já emitidos continuam válidos até expirar; não foi acrescentado controle de versão
 nem revogação global. O `/auth/me` mantém seu contrato e é recarregado após editar o perfil.
 
-`AutenticacaoSwaggerTests` verifica os novos contratos com serviço real e repositório
-simulado: isolamento por JWT, acesso sem permissões de telas, proteção de campos,
-conflito de e-mail, troca de login, comparação BCrypt e validações de senha. Não usa
-PostgreSQL nem envia e-mails. A configuração do teste também corrige a lista de imports
-que estava quebrada após o merge das funcionalidades financeiras e de famílias.
+`MinhaContaServiceTests` usa repositório e codificador simulados para testar a
+consulta da conta, a atualização de dados, o conflito de e-mail e as regras de
+troca de senha.

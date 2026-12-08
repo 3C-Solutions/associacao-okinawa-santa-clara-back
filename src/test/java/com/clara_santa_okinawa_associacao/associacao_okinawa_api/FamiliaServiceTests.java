@@ -3,6 +3,7 @@ package com.clara_santa_okinawa_associacao.associacao_okinawa_api;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.dtos.endereco.EnderecoRequest;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.dtos.familia.FamiliaComEnderecoRequest;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.dtos.familia.FamiliaRequest;
+import com.clara_santa_okinawa_associacao.associacao_okinawa_api.dtos.familia.FamiliaResponse;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Endereco;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Familia;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.exceptions.EnderecoNaoExisteException;
@@ -10,120 +11,163 @@ import com.clara_santa_okinawa_associacao.associacao_okinawa_api.exceptions.NotE
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.EnderecoRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories.FamiliaRepository;
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.services.FamiliaService;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.data.domain.Sort;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionStatus;
-import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
-import org.springframework.transaction.interceptor.TransactionInterceptor;
 
 import java.util.List;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
-
 @ExtendWith(MockitoExtension.class)
 class FamiliaServiceTests {
-    @Mock private FamiliaRepository familias;
-    @Mock private EnderecoRepository enderecos;
 
-    @Test
-    void listaVaziaRetornaArrayEConsultaInexistenteFalha() {
-        when(familias.findAll(any(Sort.class))).thenReturn(List.of());
-        when(familias.findById(99)).thenReturn(Optional.empty());
-        var servico = new FamiliaService(enderecos, familias);
-        assertEquals(List.of(), servico.listar());
-        assertThrows(NotExistsByIdException.class, () -> servico.buscarPorId(99));
+    @Mock
+    private FamiliaRepository familias;
+
+    @Mock
+    private EnderecoRepository enderecos;
+
+    @InjectMocks
+    private FamiliaService familiaService;
+
+    @Nested
+    @DisplayName("Listar famílias")
+    class ListarTeste {
+
+        @Test
+        @DisplayName("Deve retornar lista vazia quando não houver famílias")
+        void deveRetornarListaVazia() {
+            Mockito.when(familias.findAll(Mockito.any(Sort.class))).thenReturn(List.of());
+
+            List<FamiliaResponse> resposta = familiaService.listar();
+
+            Assertions.assertTrue(resposta.isEmpty());
+        }
+
+        @Test
+        @DisplayName("Deve listar a família com seu endereço")
+        void deveListarFamiliaComEndereco() {
+            Mockito.when(familias.findAll(Mockito.any(Sort.class))).thenReturn(List.of(familiaComEndereco()));
+
+            List<FamiliaResponse> resposta = familiaService.listar();
+
+            Assertions.assertEquals(1, resposta.size());
+            Assertions.assertEquals(7, resposta.getFirst().id());
+            Assertions.assertEquals("Takara", resposta.getFirst().nome());
+            Assertions.assertEquals("Rua A", resposta.getFirst().endereco().rua());
+        }
     }
 
-    @Test
-    void consultaRetornaNomeEEnderecoSemInventarVinculos() {
-        var familia = new Familia();
-        familia.setId(7);
-        familia.setNome("Takara");
-        var endereco = new Endereco();
-        endereco.setId(8);
-        endereco.setRua("Rua A");
-        familia.setEndereco(endereco);
-        when(familias.findById(7)).thenReturn(Optional.of(familia));
-        when(familias.findAll(any(Sort.class))).thenReturn(List.of(familia));
-        var servico = new FamiliaService(enderecos, familias);
-        assertEquals("Rua A", servico.buscarPorId(7).endereco().rua());
-        assertEquals(servico.buscarPorId(7), servico.listar().getFirst());
+    @Nested
+    @DisplayName("Buscar família por ID")
+    class BuscarPorIdTeste {
+
+        @Test
+        @DisplayName("Deve retornar a família encontrada e seu endereço")
+        void deveRetornarFamiliaEncontrada() {
+            Mockito.when(familias.findById(7)).thenReturn(Optional.of(familiaComEndereco()));
+
+            FamiliaResponse resposta = familiaService.buscarPorId(7);
+
+            Assertions.assertEquals(7, resposta.id());
+            Assertions.assertEquals("Takara", resposta.nome());
+            Assertions.assertEquals(8, resposta.endereco().id());
+            Assertions.assertEquals("Rua A", resposta.endereco().rua());
+        }
+
+        @Test
+        @DisplayName("Deve informar quando a família não for encontrada")
+        void deveRejeitarFamiliaInexistente() {
+            Mockito.when(familias.findById(99)).thenReturn(Optional.empty());
+
+            Assertions.assertThrows(NotExistsByIdException.class, () -> familiaService.buscarPorId(99));
+        }
     }
 
-    @Test
-    void cadastroAntigoContinuaVinculandoEnderecoExistente() {
+    @Nested
+    @DisplayName("Cadastrar família com endereço existente")
+    class CadastrarTeste {
+
+        @Test
+        @DisplayName("Deve vincular a família ao endereço cadastrado")
+        void deveVincularEnderecoExistente() {
+            Endereco endereco = new Endereco();
+            endereco.setId(8);
+            Mockito.when(enderecos.findById(8)).thenReturn(Optional.of(endereco));
+            Mockito.when(familias.save(Mockito.any(Familia.class))).thenAnswer(invocacao -> {
+                Familia familia = invocacao.getArgument(0);
+                Assertions.assertEquals(endereco, familia.getEndereco());
+                return familia;
+            });
+
+            FamiliaResponse resposta = familiaService.cadastrar(new FamiliaRequest("Takara", 8));
+
+            Assertions.assertEquals(8, resposta.endereco().id());
+            Mockito.verify(enderecos, Mockito.never()).save(Mockito.any());
+        }
+
+        @Test
+        @DisplayName("Deve rejeitar o cadastro quando o endereço não existir")
+        void deveRejeitarEnderecoInexistente() {
+            Mockito.when(enderecos.findById(99)).thenReturn(Optional.empty());
+
+            Assertions.assertThrows(EnderecoNaoExisteException.class,
+                    () -> familiaService.cadastrar(new FamiliaRequest("Takara", 99)));
+
+            Mockito.verify(familias, Mockito.never()).save(Mockito.any());
+            Mockito.verify(enderecos, Mockito.never()).save(Mockito.any());
+        }
+    }
+
+    @Nested
+    @DisplayName("Cadastrar família e endereço juntos")
+    class CadastrarComEnderecoTeste {
+
+        @Test
+        @DisplayName("Deve normalizar o cadastro e vincular o endereço salvo")
+        void deveNormalizarCadastroEVincularEnderecoSalvo() {
+            FamiliaComEnderecoRequest pedido = new FamiliaComEnderecoRequest(" Takara ",
+                    new EnderecoRequest(" Rua A ", " Bairro ", " São Paulo ", " 10 ", "sp", "01504-001", " "));
+            Mockito.when(enderecos.save(Mockito.any(Endereco.class))).thenAnswer(invocacao -> {
+                Endereco endereco = invocacao.getArgument(0);
+                endereco.setId(8);
+                return endereco;
+            });
+            Mockito.when(familias.saveAndFlush(Mockito.any(Familia.class))).thenAnswer(invocacao -> {
+                Familia familia = invocacao.getArgument(0);
+                Assertions.assertEquals("Takara", familia.getNome());
+                Assertions.assertEquals(8, familia.getEndereco().getId());
+                familia.setId(7);
+                return familia;
+            });
+
+            FamiliaResponse resposta = familiaService.cadastrarComEndereco(pedido);
+
+            Assertions.assertEquals(7, resposta.id());
+            Assertions.assertEquals("Takara", resposta.nome());
+            Assertions.assertEquals(8, resposta.endereco().id());
+            Assertions.assertEquals("Rua A", resposta.endereco().rua());
+            Assertions.assertEquals("SP", resposta.endereco().uf());
+            Assertions.assertEquals(null, resposta.endereco().complemento());
+        }
+    }
+
+    private Familia familiaComEndereco() {
         Endereco endereco = new Endereco();
         endereco.setId(8);
-        when(enderecos.findById(8)).thenReturn(Optional.of(endereco));
-        when(familias.save(any(Familia.class))).thenAnswer(invocacao -> invocacao.getArgument(0));
-        var servico = new FamiliaService(enderecos, familias);
-        assertEquals(8, servico.cadastrar(new FamiliaRequest("Takara", 8)).endereco().id());
-        assertThrows(EnderecoNaoExisteException.class, () -> servico.cadastrar(new FamiliaRequest("Takara", 99)));
-        verify(enderecos, never()).save(any());
-    }
+        endereco.setRua("Rua A");
 
-    @Test
-    void cadastroConjuntoNormalizaDadosEConfirmaTransacao() {
-        when(enderecos.save(any(Endereco.class))).thenAnswer(invocacao -> {
-            Endereco endereco = invocacao.getArgument(0);
-            endereco.setId(8);
-            return endereco;
-        });
-        when(familias.saveAndFlush(any(Familia.class))).thenAnswer(invocacao -> {
-            Familia familia = invocacao.getArgument(0);
-            familia.setId(7);
-            return familia;
-        });
-        var transacoes = mock(PlatformTransactionManager.class);
-        var status = mock(TransactionStatus.class);
-        when(transacoes.getTransaction(any())).thenReturn(status);
-        var servico = comTransacao(transacoes);
-        var resposta = servico.cadastrarComEndereco(dados());
-        assertEquals(7, resposta.id());
-        assertEquals("Takara", resposta.nome());
-        assertEquals(8, resposta.endereco().id());
-        assertEquals("Rua A", resposta.endereco().rua());
-        assertEquals("SP", resposta.endereco().uf());
-        assertNull(resposta.endereco().complemento());
-        var ordem = inOrder(enderecos, familias, transacoes);
-        ordem.verify(enderecos).save(any());
-        ordem.verify(familias).saveAndFlush(any());
-        ordem.verify(transacoes).commit(status);
-        verify(transacoes, never()).rollback(any());
-    }
-
-    @Test
-    void falhaAoSalvarFamiliaDisparaRollbackDaTransacaoConjunta() {
-        when(enderecos.save(any())).thenAnswer(invocacao -> invocacao.getArgument(0));
-        when(familias.saveAndFlush(any())).thenThrow(new IllegalStateException("Falha de persistência"));
-        var transacoes = mock(PlatformTransactionManager.class);
-        var status = mock(TransactionStatus.class);
-        when(transacoes.getTransaction(any())).thenReturn(status);
-        assertThrows(IllegalStateException.class, () -> comTransacao(transacoes).cadastrarComEndereco(dados()));
-        verify(transacoes).rollback(status);
-        verify(transacoes, never()).commit(any());
-    }
-
-    private FamiliaService comTransacao(PlatformTransactionManager transacoes) {
-        var interceptor = new TransactionInterceptor();
-        interceptor.setTransactionManager(transacoes);
-        interceptor.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
-        var proxy = new ProxyFactory(new FamiliaService(enderecos, familias));
-        proxy.setProxyTargetClass(true);
-        proxy.addAdvice(interceptor);
-        return (FamiliaService) proxy.getProxy();
-    }
-
-    private FamiliaComEnderecoRequest dados() {
-        return new FamiliaComEnderecoRequest(" Takara ", new EnderecoRequest(" Rua A ", " Bairro ",
-                " São Paulo ", " 10 ", "sp", "01504-001", " "));
+        Familia familia = new Familia();
+        familia.setId(7);
+        familia.setNome("Takara");
+        familia.setEndereco(endereco);
+        return familia;
     }
 }

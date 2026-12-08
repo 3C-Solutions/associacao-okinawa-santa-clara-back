@@ -12,6 +12,10 @@ public record UsuarioAutenticadoContextoResponse(
                 example = "[\"TELA_USUARIOS\"]")
         List<String> permissoes,
 
+        @Schema(description = "Perfil funcional usado nas regras de departamentos",
+                example = "RESPONSAVEL_DEPARTAMENTO")
+        String perfil,
+
         @Schema(description = "Indica que a troca de senha é obrigatória antes de acessar o sistema")
         boolean primeiroAcesso
 ) {

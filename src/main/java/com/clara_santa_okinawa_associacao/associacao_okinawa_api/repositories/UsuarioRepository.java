@@ -7,9 +7,13 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface UsuarioRepository extends JpaRepository<Usuario, Integer> {
+    @Query("select f.nome from Usuario u join u.funcaoSistema f where u.id = :id and u.ativo = true")
+    Optional<String> buscarNomeFuncaoAtiva(@Param("id") Integer id);
+
     Boolean existsByEmail(String email);
     boolean existsByEmailIgnoreCaseAndIdNot(String email, Integer id);
 
@@ -23,4 +27,15 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Integer> {
                 WHERE u.id = :id
             """)
     Optional<Usuario> buscarComPermissoes(@Param("id") Integer id);
+
+    @Query("""
+        SELECT u FROM Usuario u
+        WHERE u.ativo = true AND u.familia IS NOT NULL
+          AND NOT EXISTS (
+              SELECT m.id FROM Matricula m
+              WHERE m.usuario = u AND m.departamento.id = :departamentoId AND m.ativo = true)
+        ORDER BY u.nome
+        """)
+    List<Usuario> buscarDisponiveisParaMatricula(@Param("departamentoId") Integer departamentoId);
+
 }
