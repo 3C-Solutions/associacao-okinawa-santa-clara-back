@@ -2,6 +2,8 @@ package com.clara_santa_okinawa_associacao.associacao_okinawa_api.repositories;
 
 import com.clara_santa_okinawa_associacao.associacao_okinawa_api.entities.Departamento;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalTime;
 import java.util.List;
@@ -28,6 +30,9 @@ public interface DepartamentoRepository
     );
 
     boolean existsByImagem_Id(Integer imagemId);
+
+    @Query("select d from Departamento d where d.responsavelDepartamento.id = :responsavelId")
+    List<Departamento> findByFkResponsavelDepartamento(@Param("responsavelId") Integer responsavelId);
 
     List<Departamento>
     findByResponsavelDepartamento_IdOrderByNomeAsc(

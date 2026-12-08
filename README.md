@@ -84,8 +84,9 @@ O Swagger e o login são públicos; os demais endpoints exigem autenticação.
 
 ## Preparar o ambiente local
 
-Requisitos: JDK 21, PostgreSQL acessível e um banco já criado. O Hibernate está
-configurado com `ddl-auto: update` e cria/atualiza as tabelas ao iniciar a aplicação.
+Requisitos: JDK 21, PostgreSQL acessível e um banco já preparado. O Hibernate usa
+`ddl-auto: validate`: a aplicação valida o schema e não cria nem altera tabelas.
+Se houver divergência, revise a modelagem e aplique uma migração aprovada antes de iniciar.
 
 Se ainda não existir `.env`, copie `.env.example` para `.env`. Preencha sem aspas:
 
@@ -127,6 +128,35 @@ Get-Content .env | ForEach-Object {
 
 `java -version` deve indicar o JDK 21; configure `JAVA_HOME` e o `PATH` se necessário.
 O `.env` está ignorado pelo Git.
+
+## Google Calendar da associação
+
+A API já usa OAuth 2.0 no backend e mantém o PostgreSQL como fonte principal. Para
+conceder o acesso à conta institucional:
+
+1. No Google Cloud Console, selecione ou crie um projeto e habilite **Google Calendar API**.
+2. Configure a tela de consentimento OAuth. Como `aoscprojeto@gmail.com` é uma conta
+   Gmail, use público **External** e adicione essa conta como test user enquanto o app
+   estiver em Testing.
+3. Crie um OAuth Client ID do tipo **Web application**. Adicione
+   `https://developers.google.com/oauthplayground` como URI de redirecionamento autorizada.
+4. No [OAuth 2.0 Playground](https://developers.google.com/oauthplayground), abra as
+   configurações (ícone de engrenagem), habilite o uso de credenciais OAuth próprias e
+   informe o Client ID e o Client Secret desse projeto. Solicite somente o escopo
+   `https://www.googleapis.com/auth/calendar.events.owned`.
+5. Autorize como `aoscprojeto@gmail.com`, conclua o fluxo offline e troque o código por
+   tokens. Copie o **Refresh Token** para `GOOGLE_REFRESH_TOKEN`; não salve o Access Token.
+6. No `.env` do backend, preencha `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+   `GOOGLE_REFRESH_TOKEN` e `GOOGLE_CALENDAR_ID`. Use `primary` somente se a conta OAuth
+   for dona da agenda que receberá os eventos. Ative `GOOGLE_CALENDAR_ENABLED=true` após
+   confirmar esses dados. O fuso usado pelo serviço é `America/Sao_Paulo`.
+
+O Client Secret e o Refresh Token ficam somente no backend. A conta autorizada deve ser
+a proprietária da agenda `primary` ou ter acesso adequado ao Calendar ID configurado.
+Tokens emitidos enquanto um app External está em Testing expiram em sete dias; para uso
+contínuo, conclua a publicação/verificação OAuth aplicável ou use uma configuração Google
+Workspace interna quando a política do domínio permitir. Se o token for revogado ou
+expirar, gere outro e atualize `GOOGLE_REFRESH_TOKEN`.
 
 ## Primeiro usuário de teste
 
